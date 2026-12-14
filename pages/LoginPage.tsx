@@ -1,107 +1,78 @@
-import { isAxiosError } from 'axios';
-import { HardHat, Loader2, Lock, Mail } from 'lucide-react';
+import { HardHat, LockKeyhole, LogIn, Mail } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { getApiErrorMessage } from '../api/erpApi';
+import { ErrorMessage, Loading } from '../components/ui/Feedback';
+import { Field } from '../components/ui/Field';
 import { useAuth } from '../context/auth-context';
 
 export function LoginPage() {
-  const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const auth = useAuth();
+  const [error, setError] = useState<string | null>(
+    auth.status === 'not-authenticated' ? (auth.error ?? null) : null,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
+    const form = new FormData(event.currentTarget);
     setError(null);
     setIsSubmitting(true);
-
     try {
-      await login(email.trim(), password);
+      await auth.login(String(form.get('email')).trim(), String(form.get('password')));
     } catch (err) {
-      if (isAxiosError(err)) {
-        if (err.response?.status === 429) {
-          setError('Demasiados intentos. Espera un minuto antes de reintentar.');
-        } else {
-          setError('Credenciales incorrectas o usuario inactivo.');
-        }
-      } else {
-        setError('No se pudo conectar con el servidor.');
-      }
+      setError(getApiErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-xl">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-400">
-            <HardHat className="w-7 h-7" />
-          </div>
+    <main className="grid min-h-dvh place-items-center bg-sidebar p-4">
+      <section className="card w-full max-w-sm p-6 sm:p-8" aria-labelledby="login-title">
+        <header className="mb-6 flex items-center gap-3 border-b border-line/70 pb-5">
+          <span className="grid size-11 place-items-center rounded-lg bg-primary text-card">
+            <HardHat size={26} aria-hidden />
+          </span>
           <div>
-            <h1 className="text-xl font-bold text-white">Contractor ERP</h1>
-            <p className="text-sm text-slate-400">Gestión de Obras y Finanzas</p>
+            <h1 id="login-title" className="text-xl font-semibold tracking-tight">
+              Contractor ERP
+            </h1>
+            <p className="text-muted">Gestión de obras y finanzas</p>
           </div>
-        </div>
-
+        </header>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Correo electrónico
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@empresa.cl"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              Contraseña
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-sm text-red-400">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2 cursor-pointer"
-          >
+          <Field
+            label="Correo electrónico"
+            icon={Mail}
+            name="email"
+            type="email"
+            autoComplete="username"
+            placeholder="nombre@empresa.cl"
+            required
+          />
+          <Field
+            label="Contraseña"
+            icon={LockKeyhole}
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            minLength={6}
+            maxLength={50}
+            required
+          />
+          {error && <ErrorMessage message={error} />}
+          <button className="btn mt-1 h-10 w-full text-sm" type="submit" disabled={isSubmitting}>
             {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Ingresando...
-              </>
+              <Loading label="Ingresando…" />
             ) : (
-              'Iniciar sesión'
+              <>
+                <LogIn size={17} aria-hidden /> Iniciar sesión
+              </>
             )}
           </button>
         </form>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

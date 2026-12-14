@@ -1,81 +1,157 @@
 import {
-  FileSpreadsheet,
+  ClipboardList,
+  FilePlus2,
   FolderKanban,
+  HandCoins,
   HardHat,
   LayoutDashboard,
   LogOut,
-  Receipt,
-  ShoppingCart,
-  Users,
+  Menu,
+  ReceiptText,
   Wallet,
+  X,
 } from 'lucide-react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
+import { Dialog } from '../ui/Dialog';
 
 const navigationItems = [
-  { to: '/', label: 'Resumen Mensual', icon: LayoutDashboard },
-  { to: '/projects', label: 'Proyectos y Folios', icon: FolderKanban },
-  { to: '/clients', label: 'Clientes', icon: Users },
-  { to: '/materials', label: 'Compras y Materiales', icon: ShoppingCart },
-  { to: '/invoices', label: 'Facturación y Cobranza', icon: Receipt },
-  { to: '/debts', label: 'Gastos Fijos', icon: Wallet },
-  { to: '/tax', label: 'Estimación IVA', icon: FileSpreadsheet },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/folios', label: 'Folios (Proyectos)', icon: FolderKanban },
+  { to: '/folios/nuevo', label: 'Nuevo folio', icon: FilePlus2, sub: true },
+  { to: '/folios/detalle', label: 'Ficha de proyecto', icon: ClipboardList, sub: true },
+  { to: '/cobranzas', label: 'Cobranzas', icon: HandCoins },
+  { to: '/gastos', label: 'Gastos fijos', icon: ReceiptText },
+  { to: '/servicios', label: 'Servicios recurrentes', icon: Wallet, sub: true },
 ];
 
-export function DashboardLayout() {
-  const { user, logout } = useAuth();
+function Sidebar({ dismiss }: { dismiss?: () => void }) {
+  const { user } = useAuth();
+  if (!user) return null;
+  const initials = user.full_name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('');
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
-      <aside className="w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0">
-        <div className="p-5 border-b border-slate-800 flex items-center gap-3">
-          <div className="p-2 bg-amber-500/10 rounded-lg text-amber-400">
-            <HardHat className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="font-bold text-white text-sm">Contractor ERP</p>
-            <p className="text-xs text-slate-400">Panel Administrativo</p>
-          </div>
+    <div className="flex min-h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line/70 p-3">
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-card uppercase"
+        >
+          {initials}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-semibold" title={user.full_name}>
+            {user.full_name}
+          </p>
+          <p className="truncate text-caption text-muted" title={user.email}>
+            {user.email}
+          </p>
         </div>
+        {dismiss && (
+          <button className="p-1" aria-label="Cerrar menú" onClick={dismiss}>
+            <X size={18} aria-hidden />
+          </button>
+        )}
+      </div>
+      <nav aria-label="Navegación principal" className="flex flex-1 flex-col gap-1 p-1.5">
+        {navigationItems.map(({ to, label, icon: Icon, sub }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to !== '/folios/detalle'}
+            onClick={dismiss}
+            className={({ isActive }) =>
+              `flex min-h-9 items-center gap-2 rounded px-2 py-1.5 font-medium md:min-h-8 ${sub ? 'ml-4 text-xs' : ''} ${
+                isActive
+                  ? 'bg-primary text-card shadow-xs'
+                  : 'text-muted hover:bg-selected hover:text-ink'
+              }`
+            }
+          >
+            <Icon size={17} aria-hidden />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <p className="border-t border-line/70 p-3 text-caption text-muted">Contractor ERP</p>
+    </div>
+  );
+}
 
-        <nav className="flex-1 p-3 space-y-1">
-          {navigationItems.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-amber-500 text-slate-950 font-semibold'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`
-              }
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+export function DashboardLayout() {
+  const { logout } = useAuth();
+  const { pathname } = useLocation();
+  const preview = pathname !== '/';
+  const [open, setOpen] = useState(false);
 
-        <div className="p-4 border-t border-slate-800">
-          <div className="mb-3">
-            <p className="text-sm font-medium text-white truncate">
-              {user?.full_name}
-            </p>
-            <p className="text-xs text-slate-400 truncate">{user?.email}</p>
-          </div>
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 48rem)');
+    const closeMenu = () => setOpen(false);
+    desktop.addEventListener('change', closeMenu);
+    return () => desktop.removeEventListener('change', closeMenu);
+  }, []);
+
+  return (
+    <div className="min-h-dvh">
+      <header className="toolbar fixed inset-x-0 top-0 z-20 h-10 flex-nowrap border-b border-line/70 bg-sidebar px-3 text-xs md:h-8 md:text-caption">
+        <div className="flex items-center gap-2 font-semibold">
+          <button
+            className="-ml-1 p-1 md:hidden"
+            aria-label="Abrir menú"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          >
+            <Menu size={19} aria-hidden />
+          </button>
+          <HardHat size={18} className="text-primary" aria-hidden />
+          <span>
+            Contractor ERP<span className="hidden sm:inline"> · Gestión financiera y folios</span>
+          </span>
+        </div>
+        <div className="flex items-center gap-3">
+          {preview && (
+            <span className="hidden rounded bg-warning-bg px-2 py-0.5 text-warning md:inline">
+              Vista previa de módulos · Sin datos financieros
+            </span>
+          )}
           <button
             onClick={logout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-red-500/20 hover:text-red-400 text-slate-300 text-xs font-medium transition cursor-pointer"
+            className="flex items-center gap-1.5 py-1 font-semibold text-muted hover:text-error"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut size={15} aria-hidden />
             Cerrar sesión
           </button>
         </div>
+      </header>
+      <aside className="fixed top-8 bottom-0 left-0 hidden w-64 overflow-auto border-r border-line/70 bg-sidebar md:block">
+        <Sidebar />
       </aside>
-
-      <main className="flex-1 p-6 overflow-y-auto">
+      {open && (
+        <Dialog
+          label="Menú principal"
+          className="m-0 h-dvh max-h-none w-64 bg-sidebar"
+          onDismiss={() => setOpen(false)}
+        >
+          <Sidebar dismiss={() => setOpen(false)} />
+        </Dialog>
+      )}
+      <main className="pt-10 md:pl-64 md:pt-8">
+        {preview && (
+          <p className="bg-warning-bg px-3 py-1 text-caption text-warning md:hidden">
+            Vista previa de módulos · Sin datos financieros
+          </p>
+        )}
         <Outlet />
       </main>
     </div>

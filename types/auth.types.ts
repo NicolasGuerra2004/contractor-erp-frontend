@@ -2,16 +2,16 @@ export interface User {
   id: string;
   email: string;
   full_name: string;
-  roles: string[];
+  is_active: boolean;
+  roles: ('admin' | 'user' | 'accountant')[];
 }
 
-export interface AuthResponse {
+export interface AuthResponse extends User {
   token: string;
-  user?: User;
-  id?: string;
-  email?: string;
-  full_name?: string;
-  roles?: string[];
 }
 
-export type AuthStatus = 'checking' | 'authenticated' | 'not-authenticated';
+export type AuthSession =
+  | { status: 'checking'; user: null }
+  | { status: 'not-authenticated'; user: null; error?: string }
+  | { status: 'unavailable'; user: null; error: string }
+  | { status: 'authenticated'; user: User };

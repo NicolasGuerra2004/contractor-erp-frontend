@@ -1,12 +1,11 @@
 import { createContext, useContext } from 'react';
-import type { AuthStatus, User } from '../types/auth.types';
+import type { AuthSession } from '../types/auth.types';
 
-interface AuthContextValue {
-  user: User | null;
-  status: AuthStatus;
+type AuthContextValue = AuthSession & {
   login: (email: string, password: string) => Promise<void>;
+  retry: () => void;
   logout: () => void;
-}
+};
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
