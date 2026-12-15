@@ -2,7 +2,7 @@ import { serviceIcons } from './debts/serviceIcons';
 import { createDebt, updateDebt, deleteDebt } from '../api/debts';
 import { useFormState } from '../context/sessionDraft';
 import { serviceNames, type Debt } from '../types/debt.types';
-import { santiagoToday } from '../utils/values';
+import { civilDate, santiagoToday } from '../utils/values';
 import { money, periodLabel, dueDate } from './dashboard/format';
 import {
   debtError,
@@ -68,7 +68,9 @@ function Payment({ debt, ...events }: Events & { debt: Debt }) {
             : undefined
       }
       danger={reverse}
-      validate={() => (paid && !date ? 'Indica la fecha efectiva de pago.' : undefined)}
+      validate={() =>
+        paid && !!date && !civilDate(date) ? 'Indica la fecha efectiva de pago.' : undefined
+      }
       save={() => updateDebt(debt, paymentFields(paid, date))}
       attachment={{ folder: 'debts', path: debt.receipt_path }}
     >
@@ -89,13 +91,12 @@ function Payment({ debt, ...events }: Events & { debt: Debt }) {
           <Field
             label="Fecha efectiva de pago"
             type="date"
-            required
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
           <p className="text-xs text-muted">
-            Se registrará el pago completo. El gasto seguirá correspondiendo a{' '}
-            {periodLabel(debt.period).toLowerCase()}.
+            Si omites la fecha, se usa el día de Santiago o se conserva la fecha ya registrada. El
+            gasto seguirá correspondiendo a {periodLabel(debt.period).toLowerCase()}.
           </p>
         </>
       ) : (
@@ -259,7 +260,7 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
           <Field
             type="date"
             label="Fecha efectiva de pago"
-            required
+            title="Si se omite, se usa el día de Santiago o se conserva el pago anterior."
             value={draft.paid_at}
             onChange={(e) => change({ paid_at: e.target.value })}
           />

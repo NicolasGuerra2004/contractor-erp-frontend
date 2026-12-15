@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { checkPurchase, createPurchase, updatePurchase } from '../../api/materials';
+import { getPurchase, createPurchase, updatePurchase } from '../../api/materials';
 import { useFormState } from '../../context/sessionDraft';
 import {
   documentTypes,
@@ -21,6 +21,7 @@ import {
   type AllocationDraft,
   type PurchaseDraft,
 } from '../finance/forms';
+import { serverSummary } from '../finance/review';
 import { RecordDialog } from '../finance/RecordDialog';
 import { Field } from '../ui/Field';
 
@@ -30,21 +31,22 @@ interface Props extends Events {
 }
 
 export function PurchaseDialog({ project, document: doc, ...events }: Props) {
-  const [original] = useFormState('original-purchase', doc);
-  const [initial] = useFormState('initial-purchase', () => purchaseDraft(project, original));
+  const [original, setOriginal] = useFormState('original-purchase', doc);
+  const [initial, setInitial] = useFormState('initial-purchase', () =>
+    purchaseDraft(project, original),
+  );
   const [draft, set] = useFormState('purchase', initial);
   const rows = draft.allocations;
   const allocated = distributed(draft);
   const left = integer(draft.net_amount) ? Number(draft.net_amount) - allocated : null;
   const dirty = JSON.stringify(initial) !== JSON.stringify(draft);
   async function save() {
-    const input = purchaseInput(draft);
+    const input = purchaseInput(draft, !!original);
     if (!original) return createPurchase(input);
-    await checkPurchase(original);
-    const changes = changedFields(purchaseInput(initial), input);
-    return Object.keys(changes).length ? updatePurchase(original.id, changes) : original;
+    const changes = changedFields(purchaseInput(initial, true), input);
+    return Object.keys(changes).length ? updatePurchase(original, changes) : original;
   }
-  const shared = doc?.allocations.some((a) => a.project.id !== project.id);
+  const shared = original?.allocations.some((a) => a.project.id !== project.id);
   function change(patch: Partial<PurchaseDraft>) {
     set((old) => ({ ...old, ...patch }));
   }
@@ -63,7 +65,32 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
       success="Compra guardada."
       dirty={dirty}
       validate={() => purchaseError(draft)}
-      attachment={{ folder: 'purchases', path: doc?.receipt_path }}
+      attachment={{ folder: 'purchases', path: original?.receipt_path }}
+      reload={async () => {
+        const current = await getPurchase(original!.id);
+        const updated = purchaseDraft(project, current);
+        const local = changedFields(initial, draft);
+        const bothChanged = local.allocations && changedFields(initial, updated).allocations;
+        return {
+          text:
+            serverSummary(current) +
+            (bothChanged
+              ? '\nLa distribución cambió en ambas ventanas. Revisa las asignaciones antes de reemplazarlas.'
+              : ''),
+          apply: () => {
+            setOriginal(current);
+            setInitial(updated);
+            if (
+              bothChanged &&
+              !window.confirm(
+                '¿Conservar tu distribución completa? Al guardar reemplazará todas las asignaciones mostradas, incluidas las de otros folios. Cancela para usar la distribución del servidor.',
+              )
+            )
+              delete local.allocations;
+            set({ ...updated, ...local });
+          },
+        };
+      }}
       save={save}
     >
       {shared && (
@@ -110,13 +137,16 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
           />
         </div>
         <Field
-          label="RUT del proveedor (opcional)"
+          required={draft.document_type === 'INVOICE'}
+          label={
+            draft.document_type === 'INVOICE' ? 'RUT del proveedor' : 'RUT del proveedor (opcional)'
+          }
           value={draft.supplier_rut}
           onBlur={() => change({ supplier_rut: formatRut(draft.supplier_rut) })}
           onChange={(e) => change({ supplier_rut: e.target.value })}
         />
       </div>
-      {!draft.supplier_rut.trim() && (
+      {draft.document_type !== 'INVOICE' && !draft.supplier_rut.trim() && (
         <p className="text-xs text-warning">
           Sin RUT del proveedor, el sistema no puede detectar automáticamente una compra duplicada.
         </p>

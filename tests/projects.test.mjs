@@ -40,11 +40,20 @@ test('folio manual positivo, cliente y título obligatorios', () => {
   for (const sheet of ['', '0', '-10', '3.5', '2147483648'])
     assert.ok(validateGeneral({ ...draft, sheet }));
   assert.ok(validateGeneral({ ...draft, client: null }));
+  assert.ok(validateGeneral({ ...draft, date: '2026-04-31' }));
   assert.ok(validateGeneral({ ...draft, title: '   ' }));
 });
 
 test('cantidades decimales con punto o coma y redondeo de pesos', () => {
   assert.equal(itemTotal(item), 394583);
+  const fraction = { ...item, quantity: '0,29', unit_price: '50' };
+  assert.equal(itemTotal(fraction), 15);
+  assert.equal(
+    JSON.stringify(projectInput({ ...draft, details: [fraction] })).includes('"total":15'),
+    true,
+  );
+  assert.equal(itemTotal({ ...item, quantity: '99999999.99', unit_price: '2147483647' }), null);
+  assert.equal(itemTotal({ ...item, quantity: '1', unit_price: '2147483647' }), 2147483647);
   assert.equal(itemTotal({ ...item, quantity: '12.35' }), 394583);
   assert.equal(itemTotal({ ...item, quantity: '0.01', unit_price: '50' }), 1);
   for (const quantity of ['0', '1.005', '100000000', '2e2', '-2'])

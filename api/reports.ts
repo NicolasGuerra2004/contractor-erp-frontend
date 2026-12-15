@@ -18,7 +18,7 @@ const projectFields = {
 } as const;
 type ProjectFields = typeof projectFields;
 export type ProjectReport = {
-  project: Pick<Project, 'id' | 'sheet' | 'title' | 'status' | 'client'>;
+  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'status' | 'client'>;
 } & {
   [Group in keyof ProjectFields]: Record<ProjectFields[Group][number], number>;
 };
@@ -115,6 +115,7 @@ export async function getTaxReport(period: string, signal: AbortSignal) {
 
 export interface CollectionItem extends Pick<
   Invoice,
+  | 'version'
   | 'sii_number'
   | 'purchase_order_number'
   | 'installment_number'
@@ -125,7 +126,7 @@ export interface CollectionItem extends Pick<
   | 'total_amount'
 > {
   invoice_id: string;
-  project: Pick<Project, 'id' | 'sheet' | 'title'>;
+  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title'>;
   client: Pick<Client, 'id' | 'rut' | 'name' | 'email'>;
   is_overdue: boolean;
   days_overdue: number;
@@ -152,7 +153,9 @@ async function getCollections(signal: AbortSignal) {
         typeof item.project?.id === 'string' &&
         typeof item.project.title === 'string' &&
         Number.isSafeInteger(item.project.sheet) &&
-        (item.sii_number == null || Number.isSafeInteger(item.sii_number)) &&
+        Number.isSafeInteger(item.sii_number) &&
+        Number.isInteger(item.version) &&
+        item.version > 0 &&
         (item.purchase_order_number == null || typeof item.purchase_order_number === 'string') &&
         [item.issue_date, item.due_date].every(
           (date) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date),

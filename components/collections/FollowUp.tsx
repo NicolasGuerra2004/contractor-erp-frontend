@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Copy, Mail, MailPlus, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RecordChangedError } from '../../api/erpApi';
 import { getInvoice } from '../../api/invoices';
 import type { CollectionItem } from '../../api/reports';
 import { useFormState } from '../../context/sessionDraft';
@@ -280,18 +279,5 @@ interface Props {
 export function FollowUp({ action: { kind, item }, open, close, done }: Props) {
   if (kind === 'reminder') return <Reminder item={item} close={close} />;
   if (kind === 'detail') return <InvoiceDetail item={item} open={open} close={close} />;
-  return (
-    <PaymentDialog
-      invoice={{ ...item, id: item.invoice_id }}
-      close={close}
-      done={done}
-      beforePay={async () => {
-        const latest = await getInvoice(item.invoice_id);
-        if (!sameInvoice(item, latest))
-          throw new RecordChangedError(
-            'La factura cambió o ya no está pendiente. No se registró el pago. Cierra el diálogo y revisa la cartera actualizada.',
-          );
-      }}
-    />
-  );
+  return <PaymentDialog invoice={{ ...item, id: item.invoice_id }} close={close} done={done} />;
 }

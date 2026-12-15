@@ -56,6 +56,14 @@ export function onSessionExpired(handleExpiry: (message: string) => void) {
   return () => erpApi.interceptors.response.eject(id);
 }
 
+export function isVersionConflict(error: unknown) {
+  return (
+    isAxiosError(error) &&
+    error.response?.status === 409 &&
+    error.response.data?.code === 'VERSION_CONFLICT'
+  );
+}
+
 export class RecordChangedError extends Error {}
 
 export function getApiErrorMessage(error: unknown): string {
@@ -73,8 +81,10 @@ export function getApiErrorMessage(error: unknown): string {
   const url = error.config?.url ?? '';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
+    if (isVersionConflict(error))
+      return 'El registro cambió en otra sesión. Recarga y revisa los datos actuales antes de volver a confirmar.';
     if (url.startsWith('/debts'))
-      return 'Ya existe una obligación de ese tipo y período con la misma cuenta. El servidor no distingue proveedores y considera iguales las cuentas sin número. Revisa el registro existente.';
+      return 'Ya existe una obligación con el mismo tipo, período, proveedor y cuenta. Revisa esos campos o edita el registro existente.';
     if (url.startsWith('/materials'))
       return 'Ya existe una compra con ese RUT, tipo de documento y número.';
     if (url.startsWith('/invoices')) {
@@ -91,7 +101,8 @@ export function getApiErrorMessage(error: unknown): string {
   if (error.response.status === 404) {
     if (url.startsWith('/debts'))
       return 'Esta obligación ya no existe. Cierra el diálogo y revisa el listado actualizado.';
-    if (url.startsWith('/files/')) return 'No se encontró el archivo o el registro asociado.';
+    if (url.startsWith('/files/'))
+      return 'El adjunto ya no está disponible en esta ruta o el registro dejó de existir.';
     if (/Project with/i.test(message))
       return 'No se encontró el proyecto. Verifica el folio seleccionado.';
     if (url.startsWith('/materials'))
@@ -105,6 +116,8 @@ export function getApiErrorMessage(error: unknown): string {
     case 400:
       if (url.startsWith('/debts'))
         return 'Revisa el tipo de servicio, el período, las fechas y el monto de la obligación.';
+      if (/draft invoice/i.test(message))
+        return 'Registra el número SII antes de pagar o anular la factura.';
       if (/SINGLE_PAYMENT/i.test(message))
         return 'Los proyectos de pago único solo admiten la cuota 1.';
       if (/Only pending invoices/i.test(message))
@@ -138,7 +151,7 @@ export function getApiErrorMessage(error: unknown): string {
         return 'El servidor rechazó el archivo. Verifica que sea un PDF, JPG, PNG o WEBP válido.';
       return 'Revisa los datos ingresados e inténtalo de nuevo.';
     case 413:
-      return 'El archivo supera el límite de 10 MB.';
+      return 'El archivo supera el límite de 10 MiB.';
     case 401:
       if (incorrectPassword(error)) return 'La contraseña actual no es correcta.';
       return error.config?.url === '/auth/login'

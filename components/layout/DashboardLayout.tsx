@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
+import { PasswordDialog } from './PasswordDialog';
 import { Dialog } from '../ui/Dialog';
 
 const navigationItems = [
@@ -26,7 +27,13 @@ const navigationItems = [
   { to: '/servicios', label: 'Servicios recurrentes', icon: Wallet, sub: true },
 ];
 
-function Sidebar({ dismiss }: { dismiss?: () => void }) {
+function Sidebar({
+  dismiss,
+  changePassword,
+}: {
+  dismiss?: () => void;
+  changePassword: () => void;
+}) {
   const { user } = useAuth();
   const { pathname } = useLocation();
   if (!user) return null;
@@ -53,6 +60,13 @@ function Sidebar({ dismiss }: { dismiss?: () => void }) {
           <p className="truncate text-caption text-muted" title={user.email}>
             {user.email}
           </p>
+          <button
+            className="text-link mt-1 text-xs"
+            aria-haspopup="dialog"
+            onClick={changePassword}
+          >
+            Cambiar contraseña
+          </button>
         </div>
         {dismiss && (
           <button className="p-1" aria-label="Cerrar menú" onClick={dismiss}>
@@ -88,7 +102,7 @@ function Sidebar({ dismiss }: { dismiss?: () => void }) {
 export function DashboardLayout() {
   const { logout } = useAuth();
   const { pathname } = useLocation();
-  const preview = ['/materials', '/tax'].includes(pathname);
+  const [password, setPassword] = useState(false);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -121,11 +135,6 @@ export function DashboardLayout() {
           </span>
         </div>
         <div className="flex items-center gap-3">
-          {preview && (
-            <span className="hidden rounded bg-warning-bg px-2 py-0.5 text-warning md:inline">
-              Vista previa de módulos · Sin datos financieros
-            </span>
-          )}
           <button
             onClick={logout}
             className="flex items-center gap-1.5 py-1 font-semibold text-muted hover:text-error"
@@ -136,7 +145,7 @@ export function DashboardLayout() {
         </div>
       </header>
       <aside className="fixed top-8 bottom-0 left-0 hidden w-64 overflow-auto border-r border-line/70 bg-sidebar md:block">
-        <Sidebar />
+        <Sidebar changePassword={() => setPassword(true)} />
       </aside>
       {open && (
         <Dialog
@@ -144,15 +153,17 @@ export function DashboardLayout() {
           className="m-0 h-dvh max-h-none w-64 bg-sidebar"
           onDismiss={() => setOpen(false)}
         >
-          <Sidebar dismiss={() => setOpen(false)} />
+          <Sidebar
+            dismiss={() => setOpen(false)}
+            changePassword={() => {
+              setOpen(false);
+              setPassword(true);
+            }}
+          />
         </Dialog>
       )}
       <main className="pt-10 md:pl-64 md:pt-8">
-        {preview && (
-          <p className="bg-warning-bg px-3 py-1 text-caption text-warning md:hidden">
-            Vista previa de módulos · Sin datos financieros
-          </p>
-        )}
+        {password && <PasswordDialog close={() => setPassword(false)} />}
         <Outlet />
       </main>
     </div>

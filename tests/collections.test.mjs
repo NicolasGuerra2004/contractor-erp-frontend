@@ -20,6 +20,7 @@ const client = {
 };
 const invoice = {
   invoice_id: 'i1',
+  version: 3,
   sii_number: 1084,
   purchase_order_number: 'OC-1484',
   installment_number: 1,
@@ -177,6 +178,8 @@ test('antes de pagar se comprueban titular, estado, documento, fechas e importes
   assert.ok(sameInvoice(invoice, stored));
   for (const patch of [
     { id: 'otro' },
+    { version: 4 },
+    { is_draft: true },
     { status: 'PAID' },
     { status: 'CANCELLED' },
     { project: { ...stored.project, id: 'p2' } },

@@ -9,7 +9,7 @@ import type {
   DocumentType,
   InvoiceStatus,
 } from '../../types/finance.types';
-import { integer, santiagoToday } from '../../utils/values.ts';
+import { civilDate, integer, santiagoToday } from '../../utils/values.ts';
 import { formatRut, validRut } from '../clients/rut.ts';
 
 export type AmountDraft = { [K in keyof Amounts]: string };
@@ -81,9 +81,13 @@ export function distributed(draft: PurchaseDraft) {
   );
 }
 export function purchaseError(draft: PurchaseDraft) {
-  if (!draft.document_number.trim()) return 'Ingresa el número del documento de compra.';
-  if (!draft.purchase_date) return 'Indica la fecha de compra.';
-  if (draft.supplier.trim().length === 1) return 'El proveedor debe tener al menos dos caracteres.';
+  if (!draft.document_number.trim() || draft.document_number.trim().length > 30)
+    return 'Ingresa un número de documento de hasta 30 caracteres.';
+  if ((draft.document_type ?? 'INVOICE') === 'INVOICE' && !draft.supplier_rut.trim())
+    return 'Ingresa un RUT válido del proveedor para la factura.';
+  if (!civilDate(draft.purchase_date)) return 'Indica la fecha de compra.';
+  if (draft.supplier.trim().length === 1 || draft.supplier.trim().length > 100)
+    return 'El proveedor debe tener entre 2 y 100 caracteres.';
   if (draft.supplier_rut.trim() && !validRut(draft.supplier_rut))
     return 'Revisa el RUT del proveedor y su dígito verificador.';
   const error = amountsError(draft);
@@ -100,12 +104,16 @@ export function purchaseError(draft: PurchaseDraft) {
   if (distributed(draft) !== Number(draft.net_amount))
     return 'La suma de las asignaciones debe coincidir con el neto de la compra.';
 }
-export function purchaseInput(draft: PurchaseDraft): PurchaseInput {
+export function purchaseInput(draft: PurchaseDraft, editing = false): PurchaseInput {
   return {
     document_type: draft.document_type,
     document_number: draft.document_number.trim(),
     supplier: draft.supplier.trim() || null,
-    supplier_rut: formatRut(draft.supplier_rut.trim()) || null,
+    ...(draft.supplier_rut.trim()
+      ? { supplier_rut: formatRut(draft.supplier_rut.trim()) }
+      : editing
+        ? { supplier_rut: null }
+        : {}),
     purchase_date: draft.purchase_date,
     notes: draft.notes.trim() || null,
     ...parseAmounts(draft),
@@ -118,10 +126,15 @@ export function purchaseInput(draft: PurchaseDraft): PurchaseInput {
 }
 
 export function isOverdue(invoice: Invoice, today = santiagoToday()) {
-  return invoice.status === 'PENDING' && invoice.due_date.slice(0, 10) < today;
+  return (
+    !invoice.is_draft &&
+    invoice.sii_number != null &&
+    invoice.status === 'PENDING' &&
+    invoice.due_date.slice(0, 10) < today
+  );
 }
 export function canDelete(invoice: Invoice) {
-  return invoice.status === 'PENDING' && invoice.sii_number == null;
+  return invoice.status === 'PENDING' && invoice.is_draft && invoice.sii_number == null;
 }
 export function creditDraft(invoice: Invoice) {
   return {
@@ -132,7 +145,7 @@ export function creditDraft(invoice: Invoice) {
 }
 export type CreditDraft = ReturnType<typeof creditDraft>;
 export function creditError(note: CreditDraft, issue: string) {
-  if (!positive(note.number) || !note.date)
+  if (!positive(note.number) || !civilDate(note.date))
     return 'Ingresa el número y la fecha de la nota de crédito.';
   if (note.date < issue.slice(0, 10))
     return 'La nota de crédito no puede ser anterior a la emisión.';
@@ -161,18 +174,22 @@ export function invoiceDraft(project: ProjectRef, invoice?: InvoiceRecord) {
 }
 export type InvoiceDraft = ReturnType<typeof invoiceDraft>;
 export function invoiceError(draft: InvoiceDraft, existing?: InvoiceRecord) {
+  if (draft.purchase_order_number.trim().length > 50)
+    return 'La orden de compra admite hasta 50 caracteres.';
   if (draft.sii_number && !positive(draft.sii_number))
     return 'El número SII debe ser un entero positivo.';
   if (existing?.sii_number != null && !draft.sii_number)
     return 'No puedes quitar un número SII asignado.';
+  if (!draft.sii_number && draft.status !== 'PENDING')
+    return 'Un borrador sin SII no admite pagos ni notas de crédito.';
   if (draft.project.payment_modality === 'SINGLE_PAYMENT' && draft.installment_number !== 1)
     return 'El pago único solo admite la cuota 1.';
   if (![1, 2, 3].includes(draft.installment_number)) return 'Selecciona una cuota del 1 al 3.';
-  if (!draft.issue_date || (existing && !draft.due_date))
+  if (!civilDate(draft.issue_date) || ((existing || draft.due_date) && !civilDate(draft.due_date)))
     return 'Completa las fechas de la factura.';
   if (draft.due_date && draft.due_date < draft.issue_date)
     return 'El vencimiento no puede ser anterior a la emisión.';
-  if (draft.status === 'PAID' && !draft.paid_at) return 'Ingresa la fecha de pago.';
+  if (draft.status === 'PAID' && !civilDate(draft.paid_at)) return 'Ingresa la fecha de pago.';
   const error = amountsError(draft);
   if (error) return error;
   if (draft.status === 'CANCELLED') return creditError(draft.credit, draft.issue_date);

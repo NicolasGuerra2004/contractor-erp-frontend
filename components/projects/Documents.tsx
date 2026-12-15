@@ -1,4 +1,6 @@
-import { useMutation } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { refreshFinance } from '../finance/actions';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, Paperclip, X } from 'lucide-react';
 import { downloadDocument, type FileFolder } from '../../api/files';
 import { getApiErrorMessage } from '../../api/erpApi';
@@ -13,9 +15,13 @@ export function DownloadButton({
   folder?: FileFolder;
   label?: string;
 }) {
+  const cache = useQueryClient();
   const download = useMutation({
     mutationFn: () => downloadDocument(path, folder),
     networkMode: 'always',
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 404) refreshFinance(cache);
+    },
   });
   return (
     <div>
@@ -80,7 +86,7 @@ export function DocumentPicker({
           />
         </label>
         <p className="mt-2 text-xs text-muted">
-          Un PDF, JPG, PNG o WEBP de hasta 10 MB. Se subirá después de guardar el registro.
+          Un PDF, JPG, PNG o WEBP de hasta 10 MiB. Se subirá después de guardar el registro.
         </p>
         {file && (
           <div className="toolbar mt-2 rounded bg-soft px-2 text-xs">

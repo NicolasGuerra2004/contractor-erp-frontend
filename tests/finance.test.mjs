@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { santiagoToday } from '../utils/values.ts';
+import { civilDate, santiagoToday } from '../utils/values.ts';
 import {
   amountsError,
   canDelete,
@@ -42,6 +42,7 @@ const invoice = {
   installment_number: 2,
   status: 'PENDING',
   sii_number: 42,
+  is_draft: false,
   pdf_path: '/files/invoices/test.pdf',
 };
 
@@ -85,7 +86,15 @@ test('las asignaciones requieren proyecto, descripción, importe positivo y cuad
   }
   assert.ok(purchaseError({ ...draft, allocations: [] }));
   assert.ok(purchaseError({ ...draft, supplier_rut: '12345678-2' }));
-  assert.equal(purchaseError({ ...draft, supplier_rut: '' }), undefined);
+  assert.ok(purchaseError({ ...draft, supplier_rut: '' }));
+  assert.ok(purchaseError({ ...draft, document_type: undefined, supplier_rut: '' }));
+  for (const document_type of ['RECEIPT', 'DISPATCH_GUIDE', 'OTHER']) {
+    const optional = { ...draft, document_type, supplier_rut: ' ' };
+    assert.equal(purchaseError(optional), undefined);
+    assert.ok(purchaseError({ ...optional, supplier_rut: '12345678-2' }));
+    assert.ok(!('supplier_rut' in purchaseInput(optional)));
+    assert.equal(purchaseInput(optional, true).supplier_rut, null);
+  }
 });
 test('montos en pesos enteros con IVA editable y sin tasa fija', () => {
   const values = { net_amount: '100', iva_amount: '0', total_amount: '100' };
@@ -94,6 +103,27 @@ test('montos en pesos enteros con IVA editable y sin tasa fija', () => {
   for (const iva_amount of ['', '-1', '0.00', '15', '2147483648'])
     assert.ok(amountsError({ ...values, iva_amount }));
 });
+test('fechas civiles en todos los formularios financieros', () => {
+  for (const date of ['2024-02-29', '2000-02-29', '0001-01-01', '9999-12-31'])
+    assert.ok(civilDate(date));
+  for (const date of [
+    '2026-02-30',
+    '2026-04-31',
+    '2025-02-29',
+    '1900-02-29',
+    '0000-01-01',
+    '2024-13-01',
+    '2024-01-00',
+    '2024-03-01T00:00:00Z',
+  ]) {
+    assert.ok(!civilDate(date));
+    assert.ok(purchaseError({ ...purchaseDraft(project, purchase), purchase_date: date }));
+    assert.ok(creditError({ number: '10', date, reason: '' }, '0001-01-01'));
+    for (const field of ['issue_date', 'due_date', 'paid_at'])
+      assert.ok(invoiceError({ ...invoiceDraft(project, invoice), status: 'PAID', [field]: date }));
+  }
+});
+
 test('día comercial en Santiago y vencimiento solo al día siguiente', () => {
   assert.equal(santiagoToday(new Date('2026-12-15T01:30:00Z')), '2026-12-14');
   assert.equal(isOverdue(invoice, '2026-12-14'), false);
@@ -102,10 +132,12 @@ test('día comercial en Santiago y vencimiento solo al día siguiente', () => {
     assert.equal(isOverdue({ ...invoice, status }, '2026-12-15'), false);
 });
 test('facturas sin SII mantienen su estado e importes y el servidor asigna el vencimiento omitido', () => {
-  const draft = invoiceDraft(project, { ...invoice, sii_number: null });
+  const draft = invoiceDraft(project, { ...invoice, is_draft: true, sii_number: null });
   draft.due_date = '';
   const data = JSON.parse(JSON.stringify(invoiceInput(draft)));
   assert.equal(data.status, 'PENDING');
+  assert.equal(isOverdue({ ...invoice, is_draft: true, sii_number: null }, '2027-01-01'), false);
+  for (const status of ['PAID', 'CANCELLED']) assert.ok(invoiceError({ ...draft, status }));
   assert.equal(data.net_amount, 100000);
   for (const field of ['sii_number', 'due_date', 'pdf_path', 'paid_at', 'credit_note_date'])
     assert.equal(field in data, false);
@@ -138,9 +170,9 @@ test('límites de cuotas, fecha de vencimiento y SII previamente asignado', () =
 });
 test('borrado físico reservado a pendientes sin SII', () => {
   assert.equal(canDelete(invoice), false);
-  assert.equal(canDelete({ ...invoice, sii_number: null }), true);
+  assert.equal(canDelete({ ...invoice, is_draft: true, sii_number: null }), true);
   for (const status of ['PAID', 'CANCELLED'])
-    assert.equal(canDelete({ ...invoice, sii_number: null, status }), false);
+    assert.equal(canDelete({ ...invoice, is_draft: true, sii_number: null, status }), false);
 });
 test('anulación exige número y fecha válida y admite motivo vacío', () => {
   const note = { number: '9', date: invoice.issue_date, reason: '' };

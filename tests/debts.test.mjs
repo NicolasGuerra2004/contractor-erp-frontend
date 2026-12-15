@@ -89,7 +89,7 @@ test('resumen por período incluye pagos de otro mes y separa los pendientes ant
 test('historial por tipo, proveedor y cuenta, con el último período primero', () => {
   const old = {
     ...water,
-    provider: ' AGUAS DEL VALLE ',
+    provider: ' AGUAS   DEL VALLE ',
     period: '2026-11',
     due_date: '2027-01-01',
     amount: 7500,
@@ -139,7 +139,7 @@ test('la referencia no copia fechas, monto, estado, observaciones ni archivo', (
   assert.ok(!('receipt_path' in input));
 });
 
-test('formulario exige servicio, período, vencimiento, monto positivo en CLP y fecha si está pagado', () => {
+test('formulario exige servicio, período, vencimiento, monto positivo en CLP y fecha válida cuando se informa', () => {
   const draft = { ...draftFor({ kind: 'new', period: month }), amount: '3500', due_date: today };
   assert.ok(debtError(draft));
   assert.equal(types.length, 8);
@@ -159,7 +159,8 @@ test('formulario exige servicio, período, vencimiento, monto positivo en CLP y 
     { amount: '2147483648' },
     { provider: 'a'.repeat(101) },
     { account_number: 'a'.repeat(51) },
-    { is_paid: true },
+    { is_paid: true, paid_at: '2026-04-31' },
+    { due_date: '2026-02-30' },
   ])
     assert.ok(debtError({ ...draft, service_type: 'TAG', ...patch }));
 });
@@ -174,13 +175,13 @@ test('la edición envía solo cambios y puede limpiar campos opcionales', () => 
   assert.equal(debtInput(draft).account_number, '0007');
 });
 
-test('la reversión y la reparación de una fecha residual envían paid_at explícitamente nulo', () => {
-  assert.deepEqual(paymentFields(false, today), { is_paid: false, paid_at: null });
+test('reversión sin paid_at y alta con fecha opcional de Santiago', () => {
+  assert.deepEqual(paymentFields(false, today), { is_paid: false });
+  assert.deepEqual(paymentFields(true, ''), { is_paid: true, paid_at: null });
   assert.deepEqual(paymentFields(true, today), { is_paid: true, paid_at: today });
   const draft = draftFor({ kind: 'edit', debt: paid });
   assert.deepEqual(debtPatch(paid, debtInput({ ...draft, is_paid: false })), {
     is_paid: false,
-    paid_at: null,
   });
   assert.deepEqual(debtPatch(paid, debtInput({ ...draft, paid_at: today })), {
     is_paid: true,
@@ -188,7 +189,14 @@ test('la reversión y la reparación de una fecha residual envían paid_at expl�
   });
   const inconsistent = { ...paid, is_paid: false };
   const repaired = debtInput(draftFor({ kind: 'edit', debt: inconsistent }));
-  assert.deepEqual(debtPatch(inconsistent, repaired), { is_paid: false, paid_at: null });
+  assert.deepEqual(debtPatch(inconsistent, repaired), { is_paid: false });
+  const groups = groupServices(
+    [' 001  A ', '001 A', '001 a', '1 A', '', ' '].map((account_number) => ({
+      ...water,
+      account_number,
+    })),
+  );
+  assert.equal(groups.length, 4);
 });
 
 test('filtros y ordenamiento operan sobre la selección completa sin cambiar el listado', () => {

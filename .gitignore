@@ -11,6 +11,21 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.template
+
+# Auditorías, evidencias locales y resultados de pruebas
+/AUDITORIA*.md
+/AUDIT*.md
+/audit*.md
+/ETAPA_*.md
+/auditorias/
+/audits/
+/FRONTEND_FINAL.md
+/coverage/
+/playwright-report/
+/test-results/
 
 # Editor directories and files
 .vscode/*

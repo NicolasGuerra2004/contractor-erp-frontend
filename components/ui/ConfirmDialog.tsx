@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { getApiErrorMessage } from '../../api/erpApi';
+import { getApiErrorMessage, isVersionConflict } from '../../api/erpApi';
 import { Dialog } from './Dialog';
 import { ErrorMessage, Loading } from './Feedback';
 
@@ -11,6 +11,7 @@ interface Props {
   confirm: string;
   danger?: boolean;
   onClose: () => void;
+  reload?: () => void;
   onSuccess: () => void;
 }
 
@@ -22,8 +23,15 @@ export function ConfirmDialog({
   danger,
   onClose,
   onSuccess,
+  reload,
 }: Props) {
-  const mutation = useMutation({ mutationFn: action, networkMode: 'always', onSuccess });
+  const mutation = useMutation({
+    retry: false,
+    mutationFn: action,
+    networkMode: 'always',
+    onSuccess,
+  });
+  const conflict = !!reload && isVersionConflict(mutation.error);
   return (
     <Dialog
       label={title}
@@ -41,9 +49,15 @@ export function ConfirmDialog({
           <button
             className={`btn ${danger ? 'btn-danger' : ''}`}
             disabled={mutation.isPending}
-            onClick={() => mutation.mutate()}
+            onClick={() => (conflict ? reload?.() : mutation.mutate())}
           >
-            {mutation.isPending ? <Loading label="Procesando…" /> : confirm}
+            {mutation.isPending ? (
+              <Loading label="Procesando…" />
+            ) : conflict ? (
+              'Recargar y revisar'
+            ) : (
+              confirm
+            )}
           </button>
         </div>
       </div>

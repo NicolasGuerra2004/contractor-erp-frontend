@@ -20,9 +20,11 @@ const tones = {
 
 export function ProjectCard({ project }: { project: Project }) {
   const cache = useQueryClient();
-  const [next, setNext] = useState<ProjectStatus | 'delete'>();
+  const [action, setAction] = useState<{ next: ProjectStatus | 'delete'; original: Project }>();
+  const next = action?.next;
+  const setNext = (next: ProjectStatus | 'delete') => setAction({ next, original: project });
   const deleting = next === 'delete';
-  const close = () => setNext(undefined);
+  const close = () => setAction(undefined);
   return (
     <article
       className="card space-y-2 p-2.5 text-xs wrap-anywhere"
@@ -88,30 +90,34 @@ export function ProjectCard({ project }: { project: Project }) {
           Ver ficha <ArrowRight size={14} />
         </Link>
       </div>
-      {next && (
+      {action && next && (
         <ConfirmDialog
           title={deleting ? 'Eliminar folio' : 'Cambiar estado'}
           danger={deleting}
           confirm={deleting ? 'Eliminar folio' : 'Confirmar cambio'}
           action={() =>
             next === 'delete'
-              ? deleteProject(project.id)
-              : updateProject(project.id, { status: next })
+              ? deleteProject(action.original)
+              : updateProject(action.original, { status: next })
           }
           onClose={close}
+          reload={() => {
+            close();
+            refreshProjects(cache);
+          }}
           onSuccess={() => {
             close();
             refreshProjects(cache);
           }}
         >
           <p className="mb-2 font-semibold text-ink">
-            Folio #{project.sheet} · {project.title}
+            Folio #{action.original.sheet} · {action.original.title}
           </p>
           {next === 'delete' ? (
             '¿Eliminar el proyecto y sus partidas? Esta acción es permanente.'
           ) : (
             <>
-              ¿Cambiar de <strong>{projectStatuses[project.status]}</strong> a{' '}
+              ¿Cambiar de <strong>{projectStatuses[action.original.status]}</strong> a{' '}
               <strong>{projectStatuses[next]}</strong>?
             </>
           )}

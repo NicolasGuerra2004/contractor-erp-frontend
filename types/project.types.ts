@@ -45,6 +45,7 @@ export type ProjectPatch = Partial<Omit<ProjectInput, 'sheet'>>;
 
 export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
   id: string;
+  version: number;
   client: Client;
   pdf_path?: string | null;
 }

@@ -1,12 +1,19 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { FileFolder } from '../../api/files';
+import type { VersionedFolder } from '../../api/files';
 
 export type Operation =
   | { kind: 'purchase'; id?: string }
   | { kind: 'deletePurchase'; id: string }
   | { kind: 'invoice'; id?: string }
   | { kind: 'pay' | 'reverse' | 'cancel' | 'deleteInvoice'; id: string }
-  | { kind: 'attach'; id: string; folder: FileFolder; path?: string | null; label: string };
+  | {
+      kind: 'attach';
+      id: string;
+      version: number;
+      folder: VersionedFolder;
+      path?: string | null;
+      label: string;
+    };
 export type Open = (operation: Operation) => void;
 export interface Events {
   close: () => void;
@@ -17,7 +24,8 @@ export interface Events {
 // Invalidar también las fichas por número, por UUID y los reportes mensuales.
 export function refreshFinance(cache: QueryClient) {
   for (const queryKey of [
-    ['projects', 'detail'],
+    ['projects'],
+    ['clients'],
     ['reports'],
     ['materials'],
     ['invoices'],

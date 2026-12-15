@@ -1,5 +1,5 @@
 import type { Client } from '../../types/client.types';
-import { integer, santiagoToday } from '../../utils/values.ts';
+import { civilDate, integer, santiagoToday } from '../../utils/values.ts';
 import type {
   BudgetItem,
   PaymentMode,
@@ -63,13 +63,16 @@ export function itemTotal(row: ItemDraft) {
   const quantity = Number(row.quantity.replace(',', '.'));
   if (
     !/^\d+([.,]\d{1,2})?$/.test(row.quantity) ||
+    !Number.isFinite(quantity) ||
     quantity < 0.01 ||
     quantity > 99999999.99 ||
     !integer(row.unit_price)
   )
     return null;
-  const total = Math.round(quantity * Number(row.unit_price));
-  return integer(String(total)) ? total : null;
+  const hundredths = Math.round(quantity * 100);
+  if (hundredths / 100 !== quantity) return null;
+  const total = (BigInt(hundredths) * BigInt(row.unit_price) + 50n) / 100n;
+  return total <= 2147483647n ? Number(total) : null;
 }
 
 export function breakdown(draft: ProjectDraft) {
@@ -84,7 +87,7 @@ export function validateGeneral(draft: ProjectDraft) {
   if (!integer(draft.sheet) || Number(draft.sheet) < 1)
     return 'El folio debe ser un entero entre 1 y 2.147.483.647.';
   if (!draft.title.trim()) return 'Ingresa el título del proyecto.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return 'Selecciona una fecha comercial válida.';
+  if (!civilDate(draft.date)) return 'Selecciona una fecha comercial válida.';
 }
 
 export function validateBudget(draft: ProjectDraft) {
@@ -93,7 +96,11 @@ export function validateBudget(draft: ProjectDraft) {
     return 'Ingresa el total neto y utiliza pesos enteros entre 0 y 2.147.483.647.';
   if (sum > 0 && Number(draft.total_net) !== sum)
     return 'El total neto debe coincidir con la suma del costo, los gastos generales y la utilidad.';
+  const numbers = new Set<number>();
   for (const row of draft.details) {
+    if (!integer(String(row.item_number)) || row.item_number < 1 || numbers.has(row.item_number))
+      return 'Cada partida necesita un número positivo y único de hasta 2.147.483.647.';
+    numbers.add(row.item_number);
     if (!row.description.trim()) return `Falta la descripción de la partida ${row.item_number}.`;
     if (itemTotal(row) === null)
       return `Partida ${row.item_number}: usa una cantidad de 0,01 a 99.999.999,99 con hasta dos decimales. El precio y el total deben ser pesos enteros entre 0 y 2.147.483.647.`;

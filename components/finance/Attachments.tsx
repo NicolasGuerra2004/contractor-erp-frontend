@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
-import type { FileFolder } from '../../api/files';
+import type { VersionedFolder } from '../../api/files';
 import { materialQuery } from '../../api/materials';
 import type { ProjectRecord } from '../../types/project.types';
 import { documentTypes } from '../../types/finance.types';
@@ -13,7 +13,13 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
   const purchases = [
     ...new Map(list.data?.map((a) => [a.purchase_document.id, a.purchase_document])).values(),
   ];
-  function row(folder: FileFolder, id: string, label: string, path?: string | null) {
+  function row(
+    folder: VersionedFolder,
+    id: string,
+    version: number,
+    label: string,
+    path?: string | null,
+  ) {
     return (
       <div key={id} className="toolbar border-t border-line/60 py-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -28,7 +34,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
           )}
           <button
             className="btn btn-secondary"
-            onClick={() => open({ kind: 'attach', folder, id, label, path })}
+            onClick={() => open({ kind: 'attach', folder, id, version, label, path })}
           >
             {path ? 'Reemplazar' : 'Adjuntar'}
           </button>
@@ -40,7 +46,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
     <div className="space-y-3">
       <section className="card">
         <h2 className="section-title pb-2">Proyecto</h2>
-        {row('projects', project.id, 'Folio #' + project.sheet, project.pdf_path)}
+        {row('projects', project.id, project.version, 'Folio #' + project.sheet, project.pdf_path)}
       </section>
       <section className="card">
         <h2 className="section-title pb-2">Comprobantes de compra</h2>
@@ -51,6 +57,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
             row(
               'purchases',
               p.id,
+              p.version,
               documentTypes[p.document_type] +
                 ' N.º ' +
                 p.document_number +
@@ -70,7 +77,8 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
             row(
               'invoices',
               i.id,
-              (i.sii_number ? 'Factura N.º ' + i.sii_number : 'Factura sin número SII') +
+              i.version,
+              (i.sii_number ? 'Factura N.º ' + i.sii_number : 'Borrador') +
                 ' · Cuota ' +
                 i.installment_number +
                 (i.status === 'CANCELLED' ? ' · Anulada' : ''),

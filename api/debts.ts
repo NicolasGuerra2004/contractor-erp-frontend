@@ -1,3 +1,4 @@
+import { civilDate } from '../utils/values';
 import { queryOptions } from '@tanstack/react-query';
 import type { Page } from '../types/client.types';
 import { serviceNames, type Debt, type DebtInput } from '../types/debt.types';
@@ -9,7 +10,8 @@ function validDebt(d: Debt) {
     !!d.id &&
     Object.hasOwn(serviceNames, d.service_type) &&
     /^\d{4}-(0[1-9]|1[0-2])$/.test(d.period) &&
-    /^\d{4}-\d\d-\d\d$/.test(d.due_date) &&
+    civilDate(d.due_date) &&
+    (d.paid_at == null || civilDate(d.paid_at)) &&
     Number.isSafeInteger(d.amount) &&
     d.amount > 0 &&
     typeof d.is_paid === 'boolean' &&

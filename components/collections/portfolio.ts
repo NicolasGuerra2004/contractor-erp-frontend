@@ -141,6 +141,8 @@ export function byClient(items: CollectionItem[]) {
 export function sameInvoice(item: CollectionItem, invoice: InvoiceDetail) {
   return (
     invoice.status === 'PENDING' &&
+    !invoice.is_draft &&
+    item.version === invoice.version &&
     item.invoice_id === invoice.id &&
     item.project.id === invoice.project.id &&
     item.client.id === invoice.project.client.id &&

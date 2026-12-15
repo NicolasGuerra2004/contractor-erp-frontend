@@ -103,6 +103,7 @@ export function MaterialList({ projectId, open }: { projectId: string; open: Ope
                       open({
                         kind: 'attach',
                         folder: 'purchases',
+                        version: doc.version,
                         id: doc.id,
                         label: 'Adjuntar compra N.º ' + doc.document_number,
                       })

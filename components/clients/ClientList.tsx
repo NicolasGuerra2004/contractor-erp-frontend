@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { getClientDirectory, getClients } from '../../api/clients';
+import { useEffect, useState } from 'react';
+import { getClients } from '../../api/clients';
 import type { Client } from '../../types/client.types';
 import { EmptyState, SearchField } from '../ui/ModuleParts';
 import { QueryFeedback } from '../ui/QueryFeedback';
-import { compactRut, formatRut, validRut } from './rut';
+import { formatRut } from './rut';
 
 type Props =
   | { onSelect: (client: Client) => void; onDelete?: never; onEdit?: never }
@@ -14,38 +14,23 @@ type Props =
 export function ClientList({ onSelect, onEdit, onDelete }: Props) {
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const limit = onSelect ? 5 : 10;
-  const term = search.trim().toLocaleLowerCase('es-CL');
-  const rut = compactRut(term);
-  const local = !!term && !validRut(term);
-  const serverSearch = local ? '' : term;
-  const page = useQuery({
-    queryKey: ['clients', 'list', offset, limit, serverSearch],
-    queryFn: ({ signal }) => getClients(offset, limit, signal, serverSearch || undefined),
-    enabled: !local,
+  const limit = 20;
+  const [term, setTerm] = useState('');
+  const waiting = search.trim() !== term;
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const query = useQuery({
+    queryKey: ['clients', 'list', offset, limit, waiting ? null : term],
+    queryFn: ({ signal }) => getClients(offset, limit, signal, term || undefined),
+    enabled: !waiting,
     staleTime: 30000,
     networkMode: 'always',
     retry: false,
   });
-  const directory = useQuery({
-    queryKey: ['clients', 'directory'],
-    queryFn: ({ signal }) => getClientDirectory(signal),
-    enabled: local,
-    staleTime: 60000,
-    networkMode: 'always',
-    retry: false,
-  });
-
-  const filtered = local
-    ? directory.data?.filter(
-        (client) =>
-          client.name.toLocaleLowerCase('es-CL').includes(term) ||
-          (/^\d+K?$/.test(rut) && compactRut(client.rut).includes(rut)),
-      )
-    : undefined;
-  const rows = local ? filtered?.slice(offset, offset + limit) : page.data?.data;
-  const total = local ? filtered?.length : page.data?.meta.total;
-  const query = local ? directory : page;
+  const rows = waiting ? undefined : query.data?.data;
+  const total = waiting ? undefined : query.data?.meta.total;
   return (
     <div className="min-w-0 space-y-3">
       <div className="toolbar">
@@ -68,7 +53,11 @@ export function ClientList({ onSelect, onEdit, onDelete }: Props) {
       ) : (
         <>
           {rows.length ? (
-            <div className="rounded border border-line/70">
+            <div
+              className={
+                'rounded border border-line/70' + (onSelect ? ' max-h-60 overflow-auto' : '')
+              }
+            >
               <table aria-label="Clientes" className="w-full table-fixed text-left">
                 <thead className="table-head">
                   <tr>

@@ -306,7 +306,9 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
               {(summary || invoicing) && (
                 <Billing
                   report={report.data}
-                  pending={project.invoices.filter((i) => i.status === 'PENDING').length}
+                  pending={
+                    project.invoices.filter((i) => !i.is_draft && i.status === 'PENDING').length
+                  }
                 />
               )}
               {(summary || materials) && <Balance report={report.data} />}

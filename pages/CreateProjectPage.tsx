@@ -3,9 +3,19 @@ import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getApiErrorMessage, RecordChangedError } from '../api/erpApi';
+import { flushSync } from 'react-dom';
+import { VersionReview } from '../components/finance/VersionReview';
+import { serverSummary } from '../components/finance/review';
+import { changedFields } from '../components/finance/forms';
+import { getApiErrorMessage, isVersionConflict } from '../api/erpApi';
 import { documentError, uploadDocument } from '../api/files';
-import { createProject, getProject, projectQuery, refreshProjects, updateProject } from '../api/projects';
+import {
+  createProject,
+  getProject,
+  projectQuery,
+  refreshProjects,
+  updateProject,
+} from '../api/projects';
 import { ClientDialog } from '../components/clients/ClientDialog';
 import { BudgetEditor } from '../components/projects/BudgetEditor';
 import { DocumentPicker } from '../components/projects/Documents';
@@ -36,10 +46,16 @@ const sections = [
   { title: 'Documentación y revisión', short: 'Revisión', icon: Files },
 ];
 
-function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
+function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
   const cache = useQueryClient();
   const navigate = useNavigate();
-  const [initial] = useFormState('initial', () => initialDraft(existing));
+  const [existing, setExisting] = useFormState('original-project', opened);
+  const [review, setReview] = useFormState<'blocked' | 'reviewed' | undefined>(
+    'project-review',
+    undefined,
+  );
+  const [uncertain, setUncertain] = useFormState('project-uncertain', false);
+  const [initial, setInitial] = useFormState('initial', () => initialDraft(existing));
   const [draft, setDraft] = useFormState('project', initial);
   const [active, setActive] = useFormState('tab', 0);
   const [addingClient, setAddingClient] = useFormState('adding-client', false);
@@ -59,27 +75,18 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
       if (!project) {
         const input = projectInput(draft);
         if (existing) {
-          const latest = await getProject(existing.id);
-          // Editar solo partidas puede dejar intacta la fecha de modificación del proyecto.
-          const changes = projectChanges(initial, projectInput(initialDraft(latest)));
-          if (Object.keys(changes).length || (file && latest.pdf_path !== existing.pdf_path))
-            throw new RecordChangedError(
-              'El folio cambió. No se guardaron cambios. Revisa tus datos y vuelve a abrir el folio.',
-            );
           const patch = projectChanges(initial, input);
-          project = Object.keys(patch).length ? await updateProject(existing.id, patch) : existing;
+          project = Object.keys(patch).length ? await updateProject(existing, patch) : existing;
         } else {
           project = await createProject(input);
         }
         if (!project?.id) throw new Error('El servidor no confirmó el folio.');
-        setSaved(project);
+        if (file) flushSync(() => setSaved(project));
       }
       if (file) {
-        const result = await uploadDocument(project.id, file).catch((error) => {
-          if (!isAxiosError(error) || error.response?.status !== 401) refreshProjects(cache);
-          throw error;
-        });
-        project = { ...project, pdf_path: result.url };
+        const result = await uploadDocument(project.id, file, 'projects', project.version);
+        project = { ...project, pdf_path: result.url, version: result.version };
+        setSaved(project);
       }
       return project;
     },
@@ -92,10 +99,18 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
       });
     },
     onError: (error) => {
-      if (error instanceof RecordChangedError) refreshProjects(cache);
-      if (isAxiosError(error) && error.response?.status === 404) {
-        void cache.invalidateQueries({ queryKey: ['clients'] });
-      }
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      if (status === 401) return;
+      if (isVersionConflict(error)) setReview('blocked');
+      if (!status || status >= 500) setUncertain(true);
+      if (
+        !status ||
+        status >= 500 ||
+        status === 404 ||
+        status === 409 ||
+        (isAxiosError(error) && error.config?.url?.startsWith('/files/'))
+      )
+        refreshProjects(cache);
     },
   });
   const leave = useFormGuard(
@@ -138,11 +153,34 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (save.isPending) return;
+    if (
+      Array.from(event.currentTarget.elements).some(
+        (el) => el instanceof HTMLInputElement && el.validity.badInput,
+      )
+    )
+      return setError('Revisa la fecha comercial.');
     if (active !== 3) {
       switchTab(active + 1);
       return;
     }
-    if (saved && !file) return;
+    if ((saved && !file) || review === 'blocked') return;
+    if (!saved && (validateGeneral(draft) || validateBudget(draft))) {
+      setActive(validateGeneral(draft) ? 0 : 1);
+      return setError(validateGeneral(draft) || validateBudget(draft) || '');
+    }
+    if (
+      uncertain &&
+      !saved &&
+      !window.confirm(
+        'La operación no se pudo confirmar. ¿Verificaste el folio antes de repetirla?',
+      )
+    )
+      return;
+    if (
+      review === 'reviewed' &&
+      !window.confirm('¿Confirmas guardar tus cambios sobre la versión revisada?')
+    )
+      return;
     if (file && documentError(file)) {
       setError(documentError(file));
       return;
@@ -162,7 +200,7 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
     }
     if (
       file &&
-      existing?.pdf_path &&
+      (saved ?? existing)?.pdf_path &&
       !window.confirm('¿Reemplazar el documento actual de este folio?')
     )
       return;
@@ -221,7 +259,10 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
             ))}
           </div>
           <div key={active} className="min-h-0 overflow-y-auto">
-            <fieldset disabled={save.isPending} className="min-h-60 min-w-0 space-y-4 p-4">
+            <fieldset
+              disabled={save.isPending || review === 'blocked'}
+              className="min-h-60 min-w-0 space-y-4 p-4"
+            >
               {active === 0 && (
                 <ProjectGeneral
                   key={draft.client?.id}
@@ -244,7 +285,7 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
                   )}
                   <div className="grid gap-4 lg:grid-cols-2">
                     <DocumentPicker
-                      path={existing?.pdf_path}
+                      path={(saved ?? existing)?.pdf_path}
                       file={file}
                       onChange={(selected) => {
                         setFile(selected);
@@ -258,7 +299,43 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
               )}
             </fieldset>
           </div>
-          {(error || save.error) && (
+          {review === 'blocked' && (
+            <VersionReview
+              reload={async () => {
+                const current = await getProject((saved ?? existing)!.id);
+                const updated = initialDraft(current);
+                const local = changedFields(initial, draft);
+                const bothChanged = local.details && changedFields(initial, updated).details;
+                return {
+                  text:
+                    serverSummary(current) +
+                    (bothChanged && !saved ? '\nLas partidas cambiaron en ambas ventanas.' : ''),
+                  apply: () => {
+                    if (saved) {
+                      setSaved(current);
+                      return;
+                    }
+                    setExisting(current);
+                    setInitial(updated);
+                    if (
+                      bothChanged &&
+                      !window.confirm(
+                        '¿Conservar tus partidas completas? Al guardar reemplazarán las del servidor. Cancela para usar las partidas del servidor.',
+                      )
+                    )
+                      delete local.details;
+                    setDraft({ ...updated, ...local });
+                  },
+                };
+              }}
+              reviewed={() => {
+                setReview('reviewed');
+                save.reset();
+                setError('');
+              }}
+            />
+          )}
+          {(error || (save.error && !isVersionConflict(save.error))) && (
             <div className="max-h-28 overflow-auto px-3 pb-2">
               <ErrorMessage message={error || getApiErrorMessage(save.error)} />
             </div>
@@ -288,6 +365,7 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
                 className="btn"
                 disabled={
                   save.isPending ||
+                  (active === 3 && review === 'blocked') ||
                   (!!saved && !file) ||
                   (!!file && active === 3 && !!documentError(file))
                 }

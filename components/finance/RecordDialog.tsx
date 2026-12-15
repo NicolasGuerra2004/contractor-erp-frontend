@@ -3,16 +3,20 @@ import { isAxiosError } from 'axios';
 import { X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { getApiErrorMessage, RecordChangedError } from '../../api/erpApi';
+import { getApiErrorMessage, isVersionConflict, RecordChangedError } from '../../api/erpApi';
 import { documentError, uploadDocument, type FileFolder } from '../../api/files';
 import { useFormState } from '../../context/sessionDraft';
 import { DocumentPicker } from '../projects/Documents';
 import { Dialog } from '../ui/Dialog';
 import { ErrorMessage, Loading } from '../ui/Feedback';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
+import { VersionReview } from './VersionReview';
+import { fileReview, type Reload } from './review';
 import { refreshFinance, type Events } from './actions';
 
+type Saved = { id: string; version?: number; path?: string | null };
 interface Props extends Events {
+  reload?: Reload;
   title: string;
   submitLabel: string;
   success: string;
@@ -22,7 +26,7 @@ interface Props extends Events {
   confirm?: string;
   danger?: boolean;
   compact?: boolean;
-  save: () => Promise<{ id: string }>;
+  save: () => Promise<Saved>;
   attachment?: { folder: FileFolder; path?: string | null; onlyFile?: boolean };
 }
 
@@ -37,28 +41,49 @@ export function RecordDialog({
   danger,
   compact,
   save,
+  reload,
   attachment,
   close,
   done,
 }: Props) {
   const cache = useQueryClient();
   const [file, setFile] = useFormState<File | undefined>('finance-file', undefined);
-  const [savedId, setSavedId] = useFormState('finance-saved', '');
+  const [saved, setSaved] = useFormState<Saved | undefined>('finance-saved', undefined);
+  const [review, setReview] = useFormState<'blocked' | 'reviewed' | undefined>(
+    'finance-review',
+    undefined,
+  );
+  const savedId = saved?.id;
+  const path = saved ? saved.path : attachment?.path;
+  const folder = attachment?.folder;
+  const load =
+    saved && folder && folder !== 'debts'
+      ? () =>
+          fileReview(folder, saved.id, (version, path) => setSaved({ id: saved.id, version, path }))
+      : reload;
   const [error, setError] = useState('');
   const [uncertain, setUncertain] = useFormState('finance-uncertain', false);
   const mutation = useMutation({
     retry: false,
     networkMode: 'always',
     mutationFn: async () => {
-      let id = savedId;
-      if (!id) {
+      let record = saved;
+      if (!record) {
         const result = await save();
         if (!result?.id) throw new Error('Registro sin confirmar');
-        id = result.id;
-        // El UUID debe quedar en el borrador incluso si el adjunto recibe un 401.
-        if (file && !attachment?.onlyFile) flushSync(() => setSavedId(id));
+        record = { id: result.id, version: result.version, path };
+        // Un fallo de carga, incluso al renovar la sesión, solo debe repetir el archivo.
+        if (file && folder) flushSync(() => setSaved(record));
       }
-      if (file && attachment) await uploadDocument(id, file, attachment.folder);
+      if (file && folder) {
+        if (folder !== 'debts' && record.version === undefined)
+          throw new Error('Falta la versión del registro.');
+        const uploaded =
+          folder === 'debts'
+            ? await uploadDocument(record.id, file, folder)
+            : await uploadDocument(record.id, file, folder, record.version!);
+        setSaved({ id: record.id, version: uploaded.version, path: uploaded.url });
+      }
     },
     onSuccess: () => {
       refreshFinance(cache);
@@ -66,6 +91,11 @@ export function RecordDialog({
     },
     onError: (err) => {
       if (isAxiosError(err) && err.response?.status === 401) return;
+      if (isVersionConflict(err)) {
+        setReview('blocked');
+        refreshFinance(cache);
+        return;
+      }
       if (
         err instanceof RecordChangedError ||
         (isAxiosError(err) && err.response?.status === 404)
@@ -99,7 +129,13 @@ export function RecordDialog({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending || changed) return;
+    if (pending || changed || review === 'blocked') return;
+    if (
+      Array.from(e.currentTarget.elements).some(
+        (el) => el instanceof HTMLInputElement && el.validity.badInput,
+      )
+    )
+      return setError('Revisa las fechas ingresadas.');
     const issue = (!savedId && validate?.()) || (file && documentError(file));
     if (issue) return setError(issue);
     if ((savedId || attachment?.onlyFile) && !file)
@@ -113,12 +149,13 @@ export function RecordDialog({
       )
     )
       return;
-    if (!savedId && confirm && !window.confirm(confirm)) return;
     if (
-      file &&
-      attachment?.path &&
-      !window.confirm('¿Reemplazar de forma permanente el archivo actual?')
+      review === 'reviewed' &&
+      !window.confirm('¿Confirmas guardar tus cambios sobre la versión revisada?')
     )
+      return;
+    if (!savedId && confirm && !window.confirm(confirm)) return;
+    if (file && path && !window.confirm('¿Reemplazar de forma permanente el archivo actual?'))
       return;
     setError('');
     mutation.mutate();
@@ -151,13 +188,18 @@ export function RecordDialog({
           </button>
         </header>
         <div className="min-h-0 overflow-y-auto">
-          <fieldset className="min-w-0 space-y-4 p-4" disabled={pending || changed}>
+          <fieldset
+            className="min-w-0 space-y-4 p-4"
+            disabled={pending || changed || review === 'blocked'}
+          >
             {savedId ? (
               <p role="status" className="notice">
                 El registro ya está guardado.{' '}
                 {pending
                   ? 'Subiendo el archivo…'
-                  : 'No se pudo confirmar el adjunto. Puedes elegir otro archivo o reintentar solo la carga.'}
+                  : review === 'blocked'
+                    ? 'Revisa los cambios antes de subir el archivo.'
+                    : 'No se pudo confirmar el adjunto. Puedes elegir otro archivo o reintentar solo la carga.'}
               </p>
             ) : (
               children
@@ -166,7 +208,7 @@ export function RecordDialog({
               <DocumentPicker
                 file={file}
                 folder={attachment.folder}
-                path={attachment.path}
+                path={path}
                 onChange={(value) => {
                   setFile(value);
                   setError(value ? documentError(value) : '');
@@ -180,7 +222,17 @@ export function RecordDialog({
         {uncertain && !savedId && (
           <p className="notice">Verifica si el registro se guardó antes de repetir la operación.</p>
         )}
-        {(error || mutation.error) && (
+        {review === 'blocked' && load && (
+          <VersionReview
+            reload={load}
+            reviewed={() => {
+              setReview('reviewed');
+              mutation.reset();
+              setError('');
+            }}
+          />
+        )}
+        {(error || (mutation.error && !isVersionConflict(mutation.error))) && (
           <div className="max-h-28 overflow-auto px-3 pb-2">
             <ErrorMessage message={error || getApiErrorMessage(mutation.error)} />
           </div>
@@ -192,7 +244,7 @@ export function RecordDialog({
           <button
             type="submit"
             className={danger ? 'btn btn-danger' : 'btn'}
-            disabled={pending || changed}
+            disabled={pending || changed || review === 'blocked'}
           >
             {pending ? <Loading label="Guardando…" /> : savedId ? 'Reintentar carga' : submitLabel}
           </button>

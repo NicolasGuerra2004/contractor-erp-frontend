@@ -12,6 +12,12 @@ import { EmptyState } from '../ui/ModuleParts';
 import { QueryFeedback } from '../ui/QueryFeedback';
 
 export function InvoiceBadge({ invoice }: { invoice: Invoice }) {
+  if (invoice.is_draft)
+    return (
+      <span className="rounded bg-sidebar px-2 py-1 text-caption font-bold text-muted">
+        Borrador
+      </span>
+    );
   const overdue = isOverdue(invoice);
   const tone = overdue
     ? 'bg-error-bg text-error'
@@ -62,7 +68,8 @@ export function Installments({ invoices, open }: { invoices: Invoice[]; open: Op
                   <CalendarDays size={13} />
                   {i.status === 'PAID' && i.paid_at
                     ? 'Pago ' + dueDate(i.paid_at)
-                    : (isOverdue(i) ? 'Venció ' : 'Vence ') + dueDate(i.due_date)}
+                    : (i.is_draft ? 'Fecha prevista ' : isOverdue(i) ? 'Venció ' : 'Vence ') +
+                      dueDate(i.due_date)}
                 </span>
               </div>
             </article>
@@ -102,7 +109,7 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
             <option value="">Todos los estados</option>
             {Object.entries(invoiceStatuses).map(([key, value]) => (
               <option key={key} value={key}>
-                {value}
+                {key === 'PENDING' ? 'Pendientes y borradores' : value}
               </option>
             ))}
           </select>
@@ -134,7 +141,7 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
               <div className="toolbar">
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="text-body">
-                    {i.sii_number ? 'Factura N.º ' + i.sii_number : 'Factura sin número SII'}
+                    {i.sii_number ? 'Factura N.º ' + i.sii_number : 'Factura sin SII'}
                   </strong>
                   <InvoiceBadge invoice={i} />
                 </div>
@@ -189,6 +196,7 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
                         open({
                           kind: 'attach',
                           folder: 'invoices',
+                          version: i.version,
                           id: i.id,
                           label: 'Adjuntar factura · Cuota ' + i.installment_number,
                         })
@@ -207,7 +215,7 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
                       Eliminar factura
                     </button>
                   )}
-                  {i.status !== 'CANCELLED' && (
+                  {!i.is_draft && i.status !== 'CANCELLED' && (
                     <button
                       className="text-link text-error"
                       onClick={() => open({ kind: 'cancel', id: i.id })}
@@ -223,7 +231,7 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
                       Corregir pago
                     </button>
                   )}
-                  {i.status === 'PENDING' && (
+                  {!i.is_draft && i.status === 'PENDING' && (
                     <button
                       className="btn btn-secondary"
                       onClick={() => open({ kind: 'pay', id: i.id })}

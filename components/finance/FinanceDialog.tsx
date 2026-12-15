@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { checkInvoice, deleteInvoice, getInvoice, updateInvoice } from '../../api/invoices';
-import { checkPurchase, deletePurchase, getPurchase } from '../../api/materials';
+import { deleteInvoice, getInvoice, updateInvoice } from '../../api/invoices';
+import { deletePurchase, getPurchase } from '../../api/materials';
 import type { ProjectRef } from '../../types/finance.types';
-import { money, dueDate } from '../dashboard/format';
+import { money } from '../dashboard/format';
 import { CreditDialog, InvoiceDialog, PaymentDialog } from '../invoices/InvoiceDialogs';
 import { PurchaseDialog } from '../materials/PurchaseDialog';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Dialog } from '../ui/Dialog';
 import { QueryFeedback } from '../ui/QueryFeedback';
 import { refreshFinance, type Operation, type Events } from './actions';
+import { correction } from './review';
 import { canDelete } from './forms';
 import { RecordDialog } from './RecordDialog';
 
@@ -25,6 +26,8 @@ export function FinanceDialog({
     queryFn: async ({ signal }) => (purchase ? getPurchase(id!, signal) : getInvoice(id!, signal)),
     enabled: !!id && kind !== 'attach',
     gcTime: 0,
+    // La confirmación debe conservar la versión de la apertura.
+    staleTime: Infinity,
     retry: false,
     networkMode: 'always',
   });
@@ -32,6 +35,7 @@ export function FinanceDialog({
     refreshFinance(cache);
     events.done(message);
   }
+  const reload = () => finish('Revisa los datos actuales y confirma nuevamente la operación.');
   if (operation.kind === 'attach') {
     return (
       <RecordDialog
@@ -42,7 +46,7 @@ export function FinanceDialog({
         success="Archivo actualizado."
         dirty={false}
         attachment={{ folder: operation.folder, path: operation.path, onlyFile: true }}
-        save={async () => ({ id: operation.id })}
+        save={async () => ({ id: operation.id, version: operation.version })}
       >
         <p>
           Folio #{project.sheet} · {project.title}
@@ -72,10 +76,8 @@ export function FinanceDialog({
           danger
           confirm="Eliminar compra"
           onClose={events.close}
-          action={async () => {
-            await checkPurchase(record);
-            return deletePurchase(record.id);
-          }}
+          reload={reload}
+          action={() => deletePurchase(record)}
           onSuccess={() => finish('Compra eliminada.')}
         >
           <p>
@@ -99,9 +101,9 @@ export function FinanceDialog({
   }
   if (kind === 'invoice') return <InvoiceDialog project={project} invoice={record} {...events} />;
   if (record.project.id === project.id) {
-    if (kind === 'pay' && record.status === 'PENDING')
-      return <PaymentDialog invoice={record} beforePay={() => checkInvoice(record)} {...events} />;
-    if (kind === 'cancel' && record.status !== 'CANCELLED')
+    if (kind === 'pay' && !record.is_draft && record.status === 'PENDING')
+      return <PaymentDialog invoice={record} {...events} />;
+    if (kind === 'cancel' && !record.is_draft && record.status !== 'CANCELLED')
       return <CreditDialog invoice={record} {...events} />;
     if (kind === 'reverse' && record.status === 'PAID')
       return (
@@ -109,18 +111,11 @@ export function FinanceDialog({
           title="Corregir pago"
           confirm="Volver a pendiente"
           onClose={events.close}
-          action={async () => {
-            await checkInvoice(record);
-            return updateInvoice(record.id, { status: 'PENDING' });
-          }}
+          reload={reload}
+          action={() => updateInvoice(record, { status: 'PENDING' })}
           onSuccess={() => finish('Factura devuelta a pendiente.')}
         >
-          <p>
-            Se quitará el pago de {money(record.total_amount)}{' '}
-            {record.paid_at && 'del ' + dueDate(record.paid_at)} de la cuota{' '}
-            {record.installment_number}. El monto volverá a figurar por cobrar y se actualizarán los
-            reportes.
-          </p>
+          <p className="whitespace-pre-line text-xs">{correction(record, { status: 'PENDING' })}</p>
         </ConfirmDialog>
       );
     if (kind === 'deleteInvoice' && canDelete(record))
@@ -130,15 +125,12 @@ export function FinanceDialog({
           title="Eliminar factura"
           confirm="Eliminar factura"
           onClose={events.close}
-          action={async () => {
-            await checkInvoice(record);
-            return deleteInvoice(record.id);
-          }}
+          reload={reload}
+          action={() => deleteInvoice(record)}
           onSuccess={() => finish('Factura eliminada.')}
         >
-          Se eliminará definitivamente la factura pendiente sin número SII de la cuota{' '}
-          {record.installment_number} por {money(record.total_amount)}. Se actualizarán los saldos
-          del proyecto.
+          Se eliminará definitivamente el borrador de la cuota {record.installment_number} por{' '}
+          {money(record.total_amount)}. Se liberará la cuota.
         </ConfirmDialog>
       );
   }

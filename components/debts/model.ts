@@ -4,7 +4,7 @@ import {
   type DebtInput,
   type ServiceType,
 } from '../../types/debt.types.ts';
-import { integer } from '../../utils/values.ts';
+import { civilDate, integer } from '../../utils/values.ts';
 import { changedFields } from '../finance/forms.ts';
 
 export const types = Object.keys(serviceNames) as ServiceType[];
@@ -38,36 +38,36 @@ export function debtError(d: DebtDraft) {
   if (d.provider.trim().length > 100 || d.account_number.trim().length > 50)
     return 'Usa hasta 100 caracteres para el proveedor y 50 para la cuenta.';
   if (!validPeriod(d.period)) return 'Selecciona el mes y año de la obligación.';
-  if (!d.due_date) return 'Indica la fecha de vencimiento.';
+  if (!civilDate(d.due_date)) return 'Indica la fecha de vencimiento.';
   if (!integer(d.amount) || Number(d.amount) < 1)
     return 'Ingresa el monto en pesos enteros entre $1 y $2.147.483.647.';
-  if (d.is_paid && !d.paid_at) return 'Indica la fecha efectiva de pago.';
+  if (d.is_paid && !!d.paid_at && !civilDate(d.paid_at)) return 'Indica la fecha efectiva de pago.';
 }
 
 export function paymentFields(paid: boolean, date: string) {
-  return { is_paid: paid, paid_at: paid ? date : null };
+  return paid ? { is_paid: true, paid_at: date || null } : { is_paid: false };
 }
 
 export function debtInput(d: DebtDraft): DebtInput {
   if (!d.service_type) throw new Error('Servicio sin seleccionar');
   return {
     service_type: d.service_type,
-    provider: d.provider.trim() || null,
-    account_number: d.account_number.trim() || null,
+    provider: supplyText(d.provider),
+    account_number: supplyText(d.account_number),
     period: d.period,
     due_date: d.due_date,
     amount: Number(d.amount),
     description: d.description.trim() || null,
-    ...paymentFields(d.is_paid, d.paid_at),
+    is_paid: d.is_paid,
+    paid_at: d.is_paid && d.paid_at ? d.paid_at : null,
   };
 }
 
 export function debtPatch(debt: Debt, inputs: DebtInput) {
   const patch = changedFields<DebtInput>(debt, inputs);
-  // En una reversión NestJS conserva la fecha anterior si se omite paid_at.
   if ('is_paid' in patch || 'paid_at' in patch) {
     patch.is_paid = inputs.is_paid;
-    patch.paid_at = inputs.paid_at;
+    if (!inputs.is_paid) delete patch.paid_at;
   }
   return patch;
 }
@@ -160,11 +160,15 @@ export function filterDebts(rows: Debt[], filters: Filters, today: string) {
     });
 }
 
+function supplyText(value: string | null) {
+  return value?.trim().replace(/\s+/g, ' ') || null;
+}
+
 export function serviceKey(d: Debt) {
   return JSON.stringify([
     d.service_type,
-    d.provider?.trim().toLowerCase() || '',
-    d.account_number?.trim() || '',
+    supplyText(d.provider)?.toLowerCase() ?? null,
+    supplyText(d.account_number),
   ]);
 }
 

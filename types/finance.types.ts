@@ -1,6 +1,6 @@
 import type { Project } from './project.types';
 
-export type ProjectRef = Pick<Project, 'id' | 'sheet' | 'title' | 'payment_modality'>;
+export type ProjectRef = Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'payment_modality'>;
 
 export interface Amounts {
   net_amount: number;
@@ -33,6 +33,7 @@ export interface PurchaseInput extends PurchaseFields {
   allocations: (Allocation & { project_id: string })[];
 }
 export interface Purchase extends PurchaseFields {
+  version: number;
   id: string;
   receipt_path: string | null;
 }
@@ -68,6 +69,8 @@ export interface InvoiceInput extends Amounts {
 export interface Invoice extends Omit<InvoiceInput, 'project_id'> {
   id: string;
   due_date: string;
+  is_draft: boolean;
+  version: number;
   pdf_path: string | null;
 }
 export interface InvoiceRecord extends Invoice {

@@ -16,15 +16,6 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ProjectsBoardPage } from '../pages/ProjectsBoardPage';
 
-function PendingPage({ title }: { title: string }) {
-  return (
-    <div className="page">
-      <h1 className="text-xl font-semibold">{title}</h1>
-      <p className="text-muted">Este módulo aún no está disponible.</p>
-    </div>
-  );
-}
-
 function AppRoutes() {
   const auth = useAuth();
   const location = useLocation();
@@ -116,8 +107,8 @@ const router = createBrowserRouter(
         <Route path="invoices" element={<Navigate to="/cobranzas" replace />} />
         <Route path="debts" element={<Navigate to="/gastos" replace />} />
         <Route path="clients" element={<ClientsPage />} />
-        <Route path="materials" element={<PendingPage title="Compras y materiales" />} />
-        <Route path="tax" element={<PendingPage title="Estimación de IVA" />} />
+        <Route path="materials" element={<Navigate to="/folios" replace />} />
+        <Route path="tax" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Route>,

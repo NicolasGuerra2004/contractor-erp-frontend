@@ -132,10 +132,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function changePassword(currentPassword: string, newPassword: string) {
     await erpApi.patch('/auth/change-password', { currentPassword, newPassword });
+    clearSession();
     window.alert(
       'La contraseña se cambió correctamente. Las sesiones anteriores quedaron invalidadas. Inicia sesión con tu nueva contraseña.',
     );
-    logout();
+    window.location.replace('/login');
   }
 
   return (
