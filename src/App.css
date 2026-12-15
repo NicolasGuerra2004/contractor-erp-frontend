@@ -98,4 +98,57 @@
   .toolbar {
     @apply flex flex-wrap items-center justify-between gap-2;
   }
+
+  .debt-table,
+  .collection-table {
+    @apply w-full table-fixed text-left text-xs wrap-anywhere;
+  }
+
+  .debt-table td,
+  .collection-table td {
+    @apply px-2 py-2;
+  }
+
+  .debt-table tbody tr,
+  .collection-table tbody tr {
+    @apply border-b border-line/60 hover:bg-surface;
+  }
+
+  @media (width < 80rem) {
+    .debt-table,
+    .debt-table tbody,
+    .collection-table,
+    .collection-table tbody {
+      @apply block;
+    }
+
+    .debt-table thead,
+    .collection-table thead {
+      @apply sr-only;
+    }
+
+    .debt-table tbody,
+    .collection-table tbody {
+      @apply grid gap-2 bg-surface lg:grid-cols-2;
+    }
+
+    .collection-table tbody tr {
+      @apply grid min-w-0 grid-cols-3 items-center rounded-lg border bg-card p-2 hover:bg-card;
+    }
+
+    .debt-table tbody tr {
+      @apply grid min-w-0 grid-cols-2 items-center gap-1 rounded-lg border bg-card p-2 hover:bg-card;
+    }
+
+    .debt-table td,
+    .collection-table td {
+      @apply min-w-0 p-1;
+    }
+
+    .debt-table td[data-label]::before,
+    .collection-table td[data-label]::before {
+      content: attr(data-label);
+      @apply mb-0.5 block font-sans text-caption font-medium text-muted;
+    }
+  }
 }

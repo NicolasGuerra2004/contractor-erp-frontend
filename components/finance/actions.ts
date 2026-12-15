@@ -16,6 +16,12 @@ export interface Events {
 // Un documento puede agregar o quitar asignaciones en otros folios.
 // Invalidar también las fichas por número, por UUID y los reportes mensuales.
 export function refreshFinance(cache: QueryClient) {
-  for (const queryKey of [['projects', 'detail'], ['reports'], ['materials'], ['invoices']])
+  for (const queryKey of [
+    ['projects', 'detail'],
+    ['reports'],
+    ['materials'],
+    ['invoices'],
+    ['debts'],
+  ])
     void cache.invalidateQueries({ queryKey });
 }

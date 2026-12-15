@@ -4,7 +4,15 @@ import { downloadDocument, type FileFolder } from '../../api/files';
 import { getApiErrorMessage } from '../../api/erpApi';
 import { ErrorMessage } from '../ui/Feedback';
 
-export function DownloadButton({ path, folder }: { path: string; folder?: FileFolder }) {
+export function DownloadButton({
+  path,
+  folder,
+  label = 'Descargar documento',
+}: {
+  path: string;
+  folder?: FileFolder;
+  label?: string;
+}) {
   const download = useMutation({
     mutationFn: () => downloadDocument(path, folder),
     networkMode: 'always',
@@ -18,7 +26,7 @@ export function DownloadButton({ path, folder }: { path: string; folder?: FileFo
         onClick={() => download.mutate()}
       >
         <Download size={15} />
-        {download.isPending ? 'Descargando…' : 'Descargar documento'}
+        {download.isPending ? 'Descargando…' : label}
       </button>
       {download.error && <ErrorMessage message={getApiErrorMessage(download.error)} />}
     </div>
@@ -47,7 +55,9 @@ export function DocumentPicker({
             ? 'Documento del proyecto'
             : folder === 'invoices'
               ? 'Archivo de la factura'
-              : 'Comprobante de compra'}
+              : folder === 'debts'
+                ? 'Comprobante de pago'
+                : 'Comprobante de compra'}
         </h2>
         {path && <DownloadButton path={path} folder={folder} />}
       </div>

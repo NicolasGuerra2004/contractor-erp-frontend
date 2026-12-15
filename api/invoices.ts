@@ -1,4 +1,4 @@
-import type { Page } from '../types/client.types';
+import type { Client, Page } from '../types/client.types';
 import type { InvoiceInput, InvoiceRecord, InvoiceStatus } from '../types/finance.types';
 import { erpApi } from './erpApi';
 
@@ -16,9 +16,18 @@ export async function getInvoices(
   ).data;
 }
 
-export async function getInvoice(id: string, signal: AbortSignal) {
-  const { data } = await erpApi.get<InvoiceRecord>('/invoices/' + id, { signal });
-  if (data?.id !== id || !data.project?.id) throw new Error('Factura incompleta');
+export type InvoiceDetail = InvoiceRecord & { project: { client: Client } };
+
+export async function getInvoice(id: string, signal?: AbortSignal) {
+  const { data } = await erpApi.get<InvoiceDetail>('/invoices/' + id, { signal });
+  if (
+    data?.id !== id ||
+    !data.project?.id ||
+    !data.project.client?.id ||
+    typeof data.issue_date !== 'string' ||
+    typeof data.due_date !== 'string'
+  )
+    throw new Error('Factura incompleta');
   return data;
 }
 

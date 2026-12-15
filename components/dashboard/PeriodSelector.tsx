@@ -2,11 +2,16 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { currentPeriod, months } from './format';
 
 interface PeriodSelectorProps {
+  label?: string;
   period: string;
   onChange: (period: string) => void;
 }
 
-export function PeriodSelector({ period, onChange }: PeriodSelectorProps) {
+export function PeriodSelector({
+  period,
+  onChange,
+  label = 'Período del dashboard',
+}: PeriodSelectorProps) {
   const [year, month] = period.split('-').map(Number);
   const today = currentPeriod();
   const firstYear = Math.max(1, year - 10);
@@ -17,11 +22,7 @@ export function PeriodSelector({ period, onChange }: PeriodSelectorProps) {
   }
 
   return (
-    <div
-      className="flex flex-wrap items-center gap-2"
-      role="group"
-      aria-label="Período del dashboard"
-    >
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
       <div className="flex items-center gap-1 rounded border border-line bg-card px-1">
         <button
           aria-label="Mes anterior"

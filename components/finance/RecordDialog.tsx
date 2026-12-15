@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 import { X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { getApiErrorMessage } from '../../api/erpApi';
+import { getApiErrorMessage, RecordChangedError } from '../../api/erpApi';
 import { documentError, uploadDocument, type FileFolder } from '../../api/files';
 import { useFormState } from '../../context/sessionDraft';
 import { DocumentPicker } from '../projects/Documents';
@@ -66,6 +66,14 @@ export function RecordDialog({
     },
     onError: (err) => {
       if (isAxiosError(err) && err.response?.status === 401) return;
+      if (
+        err instanceof RecordChangedError ||
+        (isAxiosError(err) && err.response?.status === 404)
+      ) {
+        refreshFinance(cache);
+        return;
+      }
+      if (isAxiosError(err) && err.config?.method === 'get') return;
       const upload = isAxiosError(err) && err.config?.url?.startsWith('/files/');
       if (!upload && (!isAxiosError(err) || !err.response || err.response.status >= 500))
         setUncertain(true);
@@ -80,6 +88,7 @@ export function RecordDialog({
     },
   });
   const pending = mutation.isPending;
+  const changed = mutation.error instanceof RecordChangedError;
   const hasChanges = !!file || (!savedId && dirty);
   const warning = savedId
     ? 'El registro ya está guardado. ¿Salir sin adjuntar el archivo?'
@@ -90,7 +99,7 @@ export function RecordDialog({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending) return;
+    if (pending || changed) return;
     const issue = (!savedId && validate?.()) || (file && documentError(file));
     if (issue) return setError(issue);
     if ((savedId || attachment?.onlyFile) && !file)
@@ -142,7 +151,7 @@ export function RecordDialog({
           </button>
         </header>
         <div className="min-h-0 overflow-y-auto">
-          <fieldset className="min-w-0 space-y-4 p-4" disabled={pending}>
+          <fieldset className="min-w-0 space-y-4 p-4" disabled={pending || changed}>
             {savedId ? (
               <p role="status" className="notice">
                 El registro ya está guardado.{' '}
@@ -180,7 +189,11 @@ export function RecordDialog({
           <button type="button" className="btn btn-secondary" disabled={pending} onClick={dismiss}>
             {savedId ? 'Cerrar' : 'Cancelar'}
           </button>
-          <button type="submit" className={danger ? 'btn btn-danger' : 'btn'} disabled={pending}>
+          <button
+            type="submit"
+            className={danger ? 'btn btn-danger' : 'btn'}
+            disabled={pending || changed}
+          >
             {pending ? <Loading label="Guardando…" /> : savedId ? 'Reintentar carga' : submitLabel}
           </button>
         </footer>

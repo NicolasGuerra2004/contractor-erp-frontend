@@ -11,13 +11,10 @@ import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { ErrorMessage, Loading } from '../components/ui/Feedback';
 import { AuthProvider } from '../context/AuthContext';
 import { useAuth } from '../context/auth-context';
-import { CollectionsPage } from '../pages/CollectionsPage';
 import { ClientsPage } from '../pages/ClientsPage';
 import { DashboardPage } from '../pages/DashboardPage';
-import { FixedExpensesPage } from '../pages/FixedExpensesPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ProjectsBoardPage } from '../pages/ProjectsBoardPage';
-import { RecurringServicesPage } from '../pages/RecurringServicesPage';
 
 function PendingPage({ title }: { title: string }) {
   return (
@@ -96,9 +93,24 @@ const router = createBrowserRouter(
           })}
         />
         <Route path="folios/detalle" element={<Navigate to="/folios" replace />} />
-        <Route path="cobranzas" element={<CollectionsPage />} />
-        <Route path="servicios" element={<RecurringServicesPage />} />
-        <Route path="gastos" element={<FixedExpensesPage />} />
+        <Route
+          path="cobranzas"
+          lazy={async () => ({
+            Component: (await import('../pages/CollectionsPage')).CollectionsPage,
+          })}
+        />
+        <Route
+          path="servicios"
+          lazy={async () => ({
+            Component: (await import('../pages/RecurringServicesPage')).RecurringServicesPage,
+          })}
+        />
+        <Route
+          path="gastos"
+          lazy={async () => ({
+            Component: (await import('../pages/FixedExpensesPage')).FixedExpensesPage,
+          })}
+        />
 
         <Route path="projects" element={<Navigate to="/folios" replace />} />
         <Route path="invoices" element={<Navigate to="/cobranzas" replace />} />

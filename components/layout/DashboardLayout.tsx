@@ -88,7 +88,7 @@ function Sidebar({ dismiss }: { dismiss?: () => void }) {
 export function DashboardLayout() {
   const { logout } = useAuth();
   const { pathname } = useLocation();
-  const preview = !['/', '/clients'].includes(pathname) && !pathname.startsWith('/folios');
+  const preview = ['/materials', '/tax'].includes(pathname);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

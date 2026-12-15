@@ -1,3 +1,6 @@
+import { queryOptions } from '@tanstack/react-query';
+import type { Invoice } from '../types/finance.types';
+import type { Client } from '../types/client.types';
 import { erpApi } from './erpApi';
 import type { Project } from '../types/project.types';
 
@@ -110,37 +113,69 @@ export async function getTaxReport(period: string, signal: AbortSignal) {
   return data;
 }
 
-interface CollectionItem {
+export interface CollectionItem extends Pick<
+  Invoice,
+  | 'sii_number'
+  | 'purchase_order_number'
+  | 'installment_number'
+  | 'issue_date'
+  | 'due_date'
+  | 'net_amount'
+  | 'iva_amount'
+  | 'total_amount'
+> {
   invoice_id: string;
-  sii_number?: number | null;
-  project: { sheet: number; title: string };
-  client: { name: string };
-  due_date: string;
+  project: Pick<Project, 'id' | 'sheet' | 'title'>;
+  client: Pick<Client, 'id' | 'rut' | 'name' | 'email'>;
   is_overdue: boolean;
   days_overdue: number;
-  total_amount: number;
+}
+export interface CollectionsReport {
+  summary: DashboardReport['collections'];
+  items: CollectionItem[];
 }
 
-export async function getOutstandingInvoices(signal: AbortSignal) {
-  const { data } = await erpApi.get<{ items: CollectionItem[] }>('/reports/collections', {
-    signal,
-  });
+async function getCollections(signal: AbortSignal) {
+  const { data } = await erpApi.get<CollectionsReport>('/reports/collections', { signal });
+  checkNumbers(data?.summary, fields.collections);
   if (
-    !Array.isArray(data?.items) ||
+    !Array.isArray(data.items) ||
+    data.summary.pending_count !== data.items.length ||
     !data.items.every(
       (item) =>
         typeof item?.invoice_id === 'string' &&
-        typeof item.client?.name === 'string' &&
-        typeof item.project?.title === 'string' &&
+        !!item.invoice_id &&
+        typeof item.client?.id === 'string' &&
+        typeof item.client.rut === 'string' &&
+        typeof item.client.name === 'string' &&
+        (item.client.email == null || typeof item.client.email === 'string') &&
+        typeof item.project?.id === 'string' &&
+        typeof item.project.title === 'string' &&
         Number.isSafeInteger(item.project.sheet) &&
         (item.sii_number == null || Number.isSafeInteger(item.sii_number)) &&
-        typeof item.due_date === 'string' &&
-        /^\d{4}-\d{2}-\d{2}/.test(item.due_date) &&
-        typeof item.is_overdue === 'boolean' &&
-        Number.isSafeInteger(item.days_overdue) &&
-        Number.isSafeInteger(item.total_amount),
+        (item.purchase_order_number == null || typeof item.purchase_order_number === 'string') &&
+        [item.issue_date, item.due_date].every(
+          (date) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date),
+        ) &&
+        [
+          item.installment_number,
+          item.net_amount,
+          item.iva_amount,
+          item.total_amount,
+          item.days_overdue,
+        ].every(Number.isSafeInteger) &&
+        item.days_overdue >= 0 &&
+        item.is_overdue === item.days_overdue > 0,
     )
   )
     throw new Error('Detalle de cobranzas inválido');
-  return data.items;
+  return data;
 }
+
+export const collectionsQuery = queryOptions({
+  queryKey: ['reports', 'collections'],
+  queryFn: ({ signal }) => getCollections(signal),
+  networkMode: 'always',
+  retry: false,
+  refetchOnMount: 'always',
+});

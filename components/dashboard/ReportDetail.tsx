@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useState } from 'react';
-import { getOutstandingInvoices, getTaxReport } from '../../api/reports';
+import { collectionsQuery, getTaxReport } from '../../api/reports';
 import { Dialog } from '../ui/Dialog';
 import { EmptyState } from '../ui/ModuleParts';
 import { dueDate, money, periodLabel, quantity } from './format';
@@ -60,15 +60,10 @@ function TaxDetail({ period }: { period: string }) {
 
 function CollectionDetail() {
   const [overdueOnly, setOverdueOnly] = useState(false);
-  const { data, error, refetch, isFetching } = useQuery({
-    queryKey: ['reports', 'collections'],
-    queryFn: ({ signal }) => getOutstandingInvoices(signal),
-    retry: false,
-    networkMode: 'always',
-  });
+  const { data, error, refetch, isFetching } = useQuery(collectionsQuery);
   if (isFetching || !data || error)
     return <ReportFeedback error={isFetching ? null : error} retry={refetch} />;
-  const invoices = overdueOnly ? data.filter((item) => item.is_overdue) : data;
+  const invoices = overdueOnly ? data.items.filter((item) => item.is_overdue) : data.items;
   return (
     <div className="space-y-3">
       <div className="toolbar text-xs text-muted">

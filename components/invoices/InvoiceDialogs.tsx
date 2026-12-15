@@ -212,7 +212,14 @@ export function InvoiceDialog({
 }
 
 type ActionProps = Events & { invoice: InvoiceRecord };
-export function PaymentDialog({ invoice, ...events }: ActionProps) {
+type PaymentProps = Events & {
+  invoice: Pick<InvoiceRecord, 'id' | 'total_amount' | 'installment_number' | 'sii_number'> & {
+    project: Pick<ProjectRef, 'sheet'>;
+  };
+  beforePay?: () => Promise<void>;
+};
+
+export function PaymentDialog({ invoice, beforePay, ...events }: PaymentProps) {
   const [date, setDate] = useFormState('payment-date', santiagoToday);
   return (
     <RecordDialog
@@ -223,7 +230,10 @@ export function PaymentDialog({ invoice, ...events }: ActionProps) {
       success="Pago registrado."
       dirty={date !== santiagoToday()}
       validate={() => (date ? undefined : 'Selecciona la fecha de pago.')}
-      save={() => updateInvoice(invoice.id, { status: 'PAID', paid_at: date })}
+      save={async () => {
+        await beforePay?.();
+        return updateInvoice(invoice.id, { status: 'PAID', paid_at: date });
+      }}
     >
       <p>
         Cuota {invoice.installment_number} ·{' '}

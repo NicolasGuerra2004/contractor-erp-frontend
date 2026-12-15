@@ -31,7 +31,10 @@ export function onSessionExpired(handleExpiry: (message: string) => void) {
   return () => erpApi.interceptors.response.eject(id);
 }
 
+export class RecordChangedError extends Error {}
+
 export function getApiErrorMessage(error: unknown): string {
+  if (error instanceof RecordChangedError) return error.message;
   if (!isAxiosError(error)) return 'No se pudo procesar la respuesta del servidor.';
   if (!error.response) {
     if (
@@ -45,6 +48,8 @@ export function getApiErrorMessage(error: unknown): string {
   const url = error.config?.url ?? '';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
+    if (url.startsWith('/debts'))
+      return 'Ya existe una obligación de ese tipo y período con la misma cuenta. El servidor no distingue proveedores y considera iguales las cuentas sin número. Revisa el registro existente.';
     if (url.startsWith('/materials'))
       return 'Ya existe una compra con ese RUT, tipo de documento y número.';
     if (url.startsWith('/invoices')) {
@@ -59,18 +64,22 @@ export function getApiErrorMessage(error: unknown): string {
       return 'Ese número de folio ya existe. Revisa el tablero o ingresa otro número.';
   }
   if (error.response.status === 404) {
+    if (url.startsWith('/debts'))
+      return 'Esta obligación ya no existe. Cierra el diálogo y revisa el listado actualizado.';
     if (url.startsWith('/files/')) return 'No se encontró el archivo o el registro asociado.';
     if (/Project with/i.test(message))
       return 'No se encontró el proyecto. Verifica el folio seleccionado.';
     if (url.startsWith('/materials'))
       return 'No se encontró el documento de compra. Actualiza la ficha.';
-    if (url.startsWith('/invoices')) return 'No se encontró la factura. Actualiza la ficha.';
+    if (url.startsWith('/invoices')) return 'No se encontró la factura. Actualiza el listado.';
     if (url.startsWith('/clients') || /Client with/i.test(message))
       return 'El cliente ya no existe. Actualiza la lista y selecciona otro.';
     if (url.startsWith('/projects')) return 'No se encontró el folio solicitado.';
   }
   switch (error.response.status) {
     case 400:
+      if (url.startsWith('/debts'))
+        return 'Revisa el tipo de servicio, el período, las fechas y el monto de la obligación.';
       if (/SINGLE_PAYMENT/i.test(message))
         return 'Los proyectos de pago único solo admiten la cuota 1.';
       if (/Only pending invoices/i.test(message))

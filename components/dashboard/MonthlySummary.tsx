@@ -78,7 +78,7 @@ function AmountChart({ billing, purchases }: Pick<DashboardReport, 'billing' | '
   );
 }
 
-function Expenses({ debts }: Pick<DashboardReport, 'debts'>) {
+function Expenses({ debts, period }: Pick<DashboardReport, 'debts' | 'period'>) {
   const { paid_count, pending_count, paid_amount, pending_amount } = debts;
   const total = paid_amount + pending_amount;
 
@@ -88,7 +88,7 @@ function Expenses({ debts }: Pick<DashboardReport, 'debts'>) {
         <h3 className="section-title">
           <Wallet size={18} className="text-primary" aria-hidden /> Gastos fijos del período
         </h3>
-        <Link className="text-link" to="/gastos">
+        <Link className="text-link" to="/gastos" state={{ period }}>
           Ver gastos <ArrowRight size={14} aria-hidden />
         </Link>
       </div>
@@ -218,7 +218,7 @@ export function MonthlySummary({ report, onTaxDetail }: MonthlySummaryProps) {
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <AmountChart billing={billing} purchases={purchases} />
-        <Expenses debts={debts} />
+        <Expenses debts={debts} period={period} />
       </div>
     </section>
   );
