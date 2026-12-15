@@ -1,0 +1,35 @@
+import type { Page } from '../types/client.types';
+import type { InvoiceInput, InvoiceRecord, InvoiceStatus } from '../types/finance.types';
+import { erpApi } from './erpApi';
+
+export async function getInvoices(
+  projectId: string,
+  status: InvoiceStatus | '',
+  offset: number,
+  signal: AbortSignal,
+) {
+  return (
+    await erpApi.get<Page<InvoiceRecord>>('/invoices', {
+      params: { projectId, status: status || undefined, offset, limit: 10 },
+      signal,
+    })
+  ).data;
+}
+
+export async function getInvoice(id: string, signal: AbortSignal) {
+  const { data } = await erpApi.get<InvoiceRecord>('/invoices/' + id, { signal });
+  if (data?.id !== id || !data.project?.id) throw new Error('Factura incompleta');
+  return data;
+}
+
+export async function createInvoice(input: InvoiceInput) {
+  return (await erpApi.post<InvoiceRecord>('/invoices', input)).data;
+}
+
+export async function updateInvoice(id: string, input: Partial<InvoiceInput>) {
+  return (await erpApi.patch<InvoiceRecord>('/invoices/' + id, input)).data;
+}
+
+export async function deleteInvoice(id: string) {
+  await erpApi.delete('/invoices/' + id);
+}

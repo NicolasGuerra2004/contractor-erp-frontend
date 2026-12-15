@@ -1,4 +1,5 @@
 import type { Client } from '../../types/client.types';
+import { integer, santiagoToday } from '../../utils/values.ts';
 import type {
   BudgetItem,
   PaymentMode,
@@ -38,14 +39,7 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
     client: project?.client ?? null,
     sheet: String(project?.sheet ?? ''),
     title: project?.title ?? '',
-    date:
-      project?.date.slice(0, 10) ??
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Santiago',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date()),
+    date: project?.date.slice(0, 10) ?? santiagoToday(),
     work_place: project?.work_place ?? '',
     assignee: project?.assignee ?? '',
     status: project?.status ?? 'PENDING',
@@ -65,13 +59,6 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
   };
 }
 
-// Los montos y folios se persisten en columnas integer de PostgreSQL.
-const maxInteger = 2147483647;
-
-function integer(value: string) {
-  return /^\d+$/.test(value) && Number(value) <= maxInteger;
-}
-
 export function itemTotal(row: ItemDraft) {
   const quantity = Number(row.quantity.replace(',', '.'));
   if (
@@ -82,7 +69,7 @@ export function itemTotal(row: ItemDraft) {
   )
     return null;
   const total = Math.round(quantity * Number(row.unit_price));
-  return total <= maxInteger ? total : null;
+  return integer(String(total)) ? total : null;
 }
 
 export function breakdown(draft: ProjectDraft) {

@@ -16,7 +16,6 @@ import { ClientsPage } from '../pages/ClientsPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { FixedExpensesPage } from '../pages/FixedExpensesPage';
 import { LoginPage } from '../pages/LoginPage';
-import { ProjectDetailPage } from '../pages/ProjectDetailPage';
 import { ProjectsBoardPage } from '../pages/ProjectsBoardPage';
 import { RecurringServicesPage } from '../pages/RecurringServicesPage';
 
@@ -90,7 +89,12 @@ const router = createBrowserRouter(
           <Route path="nuevo" lazy={loadProjectEditor} />
           <Route path="editar/:id" lazy={loadProjectEditor} />
         </Route>
-        <Route path="folios/detalle/:term" element={<ProjectDetailPage />} />
+        <Route
+          path="folios/detalle/:term"
+          lazy={async () => ({
+            Component: (await import('../pages/ProjectDetailPage')).ProjectDetailPage,
+          })}
+        />
         <Route path="folios/detalle" element={<Navigate to="/folios" replace />} />
         <Route path="cobranzas" element={<CollectionsPage />} />
         <Route path="servicios" element={<RecurringServicesPage />} />

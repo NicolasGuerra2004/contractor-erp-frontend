@@ -45,18 +45,49 @@ export function getApiErrorMessage(error: unknown): string {
   const url = error.config?.url ?? '';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
+    if (url.startsWith('/materials'))
+      return 'Ya existe una compra con ese RUT, tipo de documento y número.';
+    if (url.startsWith('/invoices')) {
+      if (/eligible for deletion/i.test(message))
+        return 'La factura cambió y ya no se puede eliminar. Actualiza la ficha.';
+      if (/Active invoice for installment/i.test(message))
+        return 'Ya hay una factura activa para esa cuota del proyecto.';
+      return 'Ya existe ese número SII o una factura activa para la cuota seleccionada.';
+    }
     if (url.startsWith('/clients')) return 'Ya existe un cliente con ese RUT.';
     if (url.startsWith('/projects'))
       return 'Ese número de folio ya existe. Revisa el tablero o ingresa otro número.';
   }
   if (error.response.status === 404) {
-    if (url.startsWith('/files/')) return 'No se encontró el documento o el folio asociado.';
+    if (url.startsWith('/files/')) return 'No se encontró el archivo o el registro asociado.';
+    if (/Project with/i.test(message))
+      return 'No se encontró el proyecto. Verifica el folio seleccionado.';
+    if (url.startsWith('/materials'))
+      return 'No se encontró el documento de compra. Actualiza la ficha.';
+    if (url.startsWith('/invoices')) return 'No se encontró la factura. Actualiza la ficha.';
     if (url.startsWith('/clients') || /Client with/i.test(message))
       return 'El cliente ya no existe. Actualiza la lista y selecciona otro.';
     if (url.startsWith('/projects')) return 'No se encontró el folio solicitado.';
   }
   switch (error.response.status) {
     case 400:
+      if (/SINGLE_PAYMENT/i.test(message))
+        return 'Los proyectos de pago único solo admiten la cuota 1.';
+      if (/Only pending invoices/i.test(message))
+        return 'Solo puedes eliminar facturas pendientes sin número SII.';
+      if (/cancelled invoice/i.test(message))
+        return 'No puedes cambiar el estado, los montos ni el proyecto de una factura anulada.';
+      if (/Cannot clear/i.test(message)) return 'No puedes quitar un número SII asignado.';
+      if (/credit_note_date cannot/i.test(message))
+        return 'La nota de crédito no puede ser anterior a la emisión.';
+      if (/credit_note/i.test(message))
+        return 'Al anular, indica número y fecha de la nota de crédito.';
+      if (/due_date/i.test(message))
+        return 'Revisa el vencimiento. Debe ser igual o posterior a la emisión.';
+      if (/allocat/i.test(message))
+        return 'Revisa los proyectos y sus asignaciones. La suma debe coincidir con el neto de la compra.';
+      if (/total_amount/i.test(message))
+        return 'El total debe coincidir con la suma del neto y el IVA.';
       if (/Cannot delete client/i.test(message))
         return 'No puedes eliminar este cliente porque tiene proyectos asociados.';
       if (/Cannot delete project/i.test(message))

@@ -1,11 +1,14 @@
 import { useMutation } from '@tanstack/react-query';
 import { Download, Paperclip, X } from 'lucide-react';
-import { downloadDocument } from '../../api/files';
+import { downloadDocument, type FileFolder } from '../../api/files';
 import { getApiErrorMessage } from '../../api/erpApi';
 import { ErrorMessage } from '../ui/Feedback';
 
-export function DownloadButton({ path }: { path: string }) {
-  const download = useMutation({ mutationFn: () => downloadDocument(path), networkMode: 'always' });
+export function DownloadButton({ path, folder }: { path: string; folder?: FileFolder }) {
+  const download = useMutation({
+    mutationFn: () => downloadDocument(path, folder),
+    networkMode: 'always',
+  });
   return (
     <div>
       <button
@@ -23,10 +26,14 @@ export function DownloadButton({ path }: { path: string }) {
 }
 
 export function DocumentPicker({
+  required,
+  folder = 'projects',
   path,
   file,
   onChange,
 }: {
+  folder?: FileFolder;
+  required?: boolean;
   path?: string | null;
   file?: File;
   onChange: (file?: File) => void;
@@ -36,13 +43,21 @@ export function DocumentPicker({
       <div className="toolbar">
         <h2 className="section-title">
           <Paperclip size={16} />
-          Documento del proyecto
+          {folder === 'projects'
+            ? 'Documento del proyecto'
+            : folder === 'invoices'
+              ? 'Archivo de la factura'
+              : 'Comprobante de compra'}
         </h2>
-        {path && <DownloadButton path={path} />}
+        {path && <DownloadButton path={path} folder={folder} />}
       </div>
       <div className="rounded-lg border border-dashed border-line bg-surface p-3">
         <label className="btn btn-secondary cursor-pointer text-xs focus-within:outline-2 focus-within:outline-primary">
-          {path ? 'Reemplazar documento' : 'Adjuntar documento (opcional)'}
+          {path
+            ? 'Reemplazar documento'
+            : required
+              ? 'Elegir archivo'
+              : 'Adjuntar documento (opcional)'}
           <input
             className="sr-only"
             type="file"
@@ -55,7 +70,7 @@ export function DocumentPicker({
           />
         </label>
         <p className="mt-2 text-xs text-muted">
-          Un PDF, JPG, PNG o WEBP de hasta 10 MB. Se subirá después de guardar el folio.
+          Un PDF, JPG, PNG o WEBP de hasta 10 MB. Se subirá después de guardar el registro.
         </p>
         {file && (
           <div className="toolbar mt-2 rounded bg-soft px-2 text-xs">

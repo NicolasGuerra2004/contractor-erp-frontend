@@ -1,4 +1,33 @@
 import { erpApi } from './erpApi';
+import type { Project } from '../types/project.types';
+
+const projectFields = {
+  costs: ['budgeted_cost', 'general_expenses', 'actual_materials_net', 'cost_variance'],
+  profitability: ['quoted_net', 'expected_utilities', 'margin_after_materials'],
+  billing: [
+    'invoiced_net',
+    'invoiced_total',
+    'paid_total',
+    'pending_collection',
+    'pending_to_invoice_net',
+    'over_budget_net',
+  ],
+} as const;
+type ProjectFields = typeof projectFields;
+export type ProjectReport = {
+  project: Pick<Project, 'id' | 'sheet' | 'title' | 'status' | 'client'>;
+} & {
+  [Group in keyof ProjectFields]: Record<ProjectFields[Group][number], number>;
+};
+
+export async function getProjectReport(id: string, signal: AbortSignal) {
+  const { data } = await erpApi.get<ProjectReport>('/reports/projects/' + id, { signal });
+  if (data?.project?.id !== id) throw new Error('Proyecto de respuesta incorrecto');
+  for (const group of Object.keys(projectFields) as (keyof ProjectFields)[]) {
+    checkNumbers(data[group], projectFields[group]);
+  }
+  return data;
+}
 
 // Las claves definen tanto el tipo como los campos obligatorios del reporte.
 // Un importe ausente no equivale a un importe de cero pesos.

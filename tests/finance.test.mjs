@@ -1,0 +1,167 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { santiagoToday } from '../utils/values.ts';
+import {
+  amountsError,
+  canDelete,
+  changedFields,
+  creditError,
+  creditInput,
+  distributed,
+  invoiceDraft,
+  invoiceError,
+  invoiceInput,
+  isOverdue,
+  purchaseDraft,
+  purchaseError,
+  purchaseInput,
+} from '../components/finance/forms.ts';
+
+const project = { id: 'a', sheet: 101, title: 'Obra A', payment_modality: 'INSTALLMENTS' };
+const second = { id: 'b', sheet: 102, title: 'Obra B', payment_modality: 'SINGLE_PAYMENT' };
+const amounts = { net_amount: 100000, iva_amount: 19000, total_amount: 119000 };
+const purchase = {
+  id: 'purchase',
+  ...amounts,
+  document_type: 'INVOICE',
+  document_number: 'A-100',
+  purchase_date: '2026-12-01',
+  supplier_rut: '12345678-5',
+  receipt_path: '/files/purchases/test.pdf',
+  allocations: [
+    { id: 'row1', project, description: 'Cobre', net_amount: 60000 },
+    { id: 'row2', project: second, description: 'Uniones', net_amount: 40000 },
+  ],
+};
+const invoice = {
+  ...amounts,
+  project,
+  id: 'invoice',
+  issue_date: '2026-12-01',
+  due_date: '2026-12-14',
+  installment_number: 2,
+  status: 'PENDING',
+  sii_number: 42,
+  pdf_path: '/files/invoices/test.pdf',
+};
+
+test('solo se distribuye el neto y el IVA queda en el documento original', () => {
+  const draft = purchaseDraft(project, purchase);
+  assert.equal(purchaseError(draft), undefined);
+  assert.equal(distributed(draft), 100000);
+  const input = purchaseInput(draft);
+  assert.equal(input.iva_amount, 19000);
+  assert.equal('receipt_path' in input, false);
+  assert.deepEqual(input.allocations, [
+    { project_id: 'a', description: 'Cobre', net_amount: 60000 },
+    { project_id: 'b', description: 'Uniones', net_amount: 40000 },
+  ]);
+});
+test('edición de compra conserva asignaciones ajenas y omite la colección intacta', () => {
+  const draft = purchaseDraft(project, purchase);
+  const original = purchaseInput(draft);
+  draft.notes = '  Nueva observación ';
+  assert.deepEqual(changedFields(original, purchaseInput(draft)), { notes: 'Nueva observación' });
+  draft.allocations[0].description = 'Tubería de cobre';
+  const patch = changedFields(original, purchaseInput(draft));
+  assert.equal(patch.allocations.length, 2);
+  assert.deepEqual(patch.allocations[1], original.allocations[1]);
+});
+test('las asignaciones requieren proyecto, descripción, importe positivo y cuadratura', () => {
+  const draft = purchaseDraft(project, purchase);
+  for (const patch of [
+    { project: null },
+    { description: ' ' },
+    { net_amount: '0' },
+    { net_amount: '39999' },
+    { net_amount: '40001' },
+  ]) {
+    assert.ok(
+      purchaseError({
+        ...draft,
+        allocations: [draft.allocations[0], { ...draft.allocations[1], ...patch }],
+      }),
+    );
+  }
+  assert.ok(purchaseError({ ...draft, allocations: [] }));
+  assert.ok(purchaseError({ ...draft, supplier_rut: '12345678-2' }));
+  assert.equal(purchaseError({ ...draft, supplier_rut: '' }), undefined);
+});
+test('montos en pesos enteros con IVA editable y sin tasa fija', () => {
+  const values = { net_amount: '100', iva_amount: '0', total_amount: '100' };
+  assert.equal(amountsError(values), undefined);
+  assert.equal(amountsError({ ...values, iva_amount: '12', total_amount: '112' }), undefined);
+  for (const iva_amount of ['', '-1', '0.00', '15', '2147483648'])
+    assert.ok(amountsError({ ...values, iva_amount }));
+});
+test('día comercial en Santiago y vencimiento solo al día siguiente', () => {
+  assert.equal(santiagoToday(new Date('2026-12-15T01:30:00Z')), '2026-12-14');
+  assert.equal(isOverdue(invoice, '2026-12-14'), false);
+  assert.equal(isOverdue(invoice, '2026-12-15'), true);
+  for (const status of ['PAID', 'CANCELLED'])
+    assert.equal(isOverdue({ ...invoice, status }, '2026-12-15'), false);
+});
+test('facturas sin SII mantienen su estado e importes y el servidor asigna el vencimiento omitido', () => {
+  const draft = invoiceDraft(project, { ...invoice, sii_number: null });
+  draft.due_date = '';
+  const data = JSON.parse(JSON.stringify(invoiceInput(draft)));
+  assert.equal(data.status, 'PENDING');
+  assert.equal(data.net_amount, 100000);
+  for (const field of ['sii_number', 'due_date', 'pdf_path', 'paid_at', 'credit_note_date'])
+    assert.equal(field in data, false);
+});
+test('límites de cuotas, fecha de vencimiento y SII previamente asignado', () => {
+  const draft = invoiceDraft(project, invoice);
+  assert.equal(invoiceError(draft, invoice), undefined);
+  for (const patch of [
+    { project: second },
+    { installment_number: 4 },
+    { due_date: '2026-11-30' },
+    { sii_number: '' },
+  ])
+    assert.ok(invoiceError({ ...draft, ...patch }, invoice));
+  assert.equal(
+    invoiceError({ ...draft, project: second, installment_number: 1 }, invoice),
+    undefined,
+  );
+  assert.equal(
+    invoiceError(
+      {
+        ...draft,
+        project: { ...project, payment_modality: 'DOWN_PAYMENT' },
+        installment_number: 3,
+      },
+      invoice,
+    ),
+    undefined,
+  );
+});
+test('borrado físico reservado a pendientes sin SII', () => {
+  assert.equal(canDelete(invoice), false);
+  assert.equal(canDelete({ ...invoice, sii_number: null }), true);
+  for (const status of ['PAID', 'CANCELLED'])
+    assert.equal(canDelete({ ...invoice, sii_number: null, status }), false);
+});
+test('anulación exige número y fecha válida y admite motivo vacío', () => {
+  const note = { number: '9', date: invoice.issue_date, reason: '' };
+  assert.equal(creditError(note, invoice.issue_date), undefined);
+  assert.deepEqual(creditInput(note), {
+    credit_note_number: 9,
+    credit_note_date: invoice.issue_date,
+    credit_note_reason: null,
+  });
+  for (const patch of [{ number: '' }, { number: '0' }, { date: '' }, { date: '2026-11-30' }])
+    assert.ok(creditError({ ...note, ...patch }, invoice.issue_date));
+});
+test('editar una anulada conserva sus importes, proyecto y estado', () => {
+  const original = invoiceDraft(project, {
+    ...invoice,
+    status: 'CANCELLED',
+    credit_note_number: 12,
+    credit_note_date: '2026-12-02',
+  });
+  const edited = { ...original, credit: { ...original.credit, reason: 'Corrección' } };
+  assert.deepEqual(changedFields(invoiceInput(original), invoiceInput(edited)), {
+    credit_note_reason: 'Corrección',
+  });
+});

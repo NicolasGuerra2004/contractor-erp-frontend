@@ -1,7 +1,14 @@
 import { erpApi } from './erpApi';
 
+const entities = {
+  projects: 'project',
+  purchases: 'purchase_document',
+  invoices: 'invoice',
+  debts: 'debt',
+} as const;
+export type FileFolder = keyof typeof entities;
 interface UploadedDocument {
-  entity: 'project';
+  entity: (typeof entities)[FileFolder];
   id: string;
   file_name: string;
   url: string;
@@ -15,19 +22,19 @@ export function documentError(file: File) {
   return '';
 }
 
-export async function uploadDocument(id: string, file: File) {
+export async function uploadDocument(id: string, file: File, folder: FileFolder = 'projects') {
   const form = new FormData();
   form.append('file', file);
-  const { data } = await erpApi.post<UploadedDocument>(`/files/projects/${id}`, form);
-  if (data?.id !== id || !data.url || data.entity !== 'project')
+  const { data } = await erpApi.post<UploadedDocument>(`/files/${folder}/${id}`, form);
+  if (data?.id !== id || !data.url || data.entity !== entities[folder])
     throw new Error('Carga no confirmada');
   return data;
 }
 
-export async function downloadDocument(path: string) {
+export async function downloadDocument(path: string, folder: FileFolder = 'projects') {
   const name = path.split('/').at(-1);
   if (!name || name === '.' || name === '..') throw new Error('Documento inválido');
-  const { data } = await erpApi.get<Blob>(`/files/projects/${encodeURIComponent(name)}`, {
+  const { data } = await erpApi.get<Blob>(`/files/${folder}/${encodeURIComponent(name)}`, {
     responseType: 'blob',
   });
   const url = URL.createObjectURL(data);

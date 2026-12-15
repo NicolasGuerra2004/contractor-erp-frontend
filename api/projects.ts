@@ -10,7 +10,7 @@ import type {
 import { erpApi } from './erpApi';
 
 export async function getProjects(
-  status: ProjectStatus,
+  status: ProjectStatus | undefined,
   search: string,
   offset: number,
   signal: AbortSignal,

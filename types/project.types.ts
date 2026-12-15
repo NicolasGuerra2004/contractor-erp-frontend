@@ -1,4 +1,5 @@
 import type { Client } from './client.types';
+import type { Invoice } from './finance.types';
 
 export const projectStatuses = {
   PENDING: 'Pendiente',
@@ -50,5 +51,5 @@ export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
 
 export interface ProjectRecord extends Project {
   details: BudgetItem[];
-  invoices: { status: 'PENDING' | 'PAID' | 'CANCELLED' }[];
+  invoices: Invoice[];
 }
