@@ -1,0 +1,57 @@
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import type { Page } from '../types/client.types';
+import type {
+  Project,
+  ProjectInput,
+  ProjectPatch,
+  ProjectRecord,
+  ProjectStatus,
+} from '../types/project.types';
+import { erpApi } from './erpApi';
+
+export async function getProjects(
+  status: ProjectStatus,
+  search: string,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const { data } = await erpApi.get<Page<Project>>('/projects', {
+    params: { limit: 10, offset, status, search: search || undefined },
+    signal,
+  });
+  return data;
+}
+
+export function projectQuery(term: string) {
+  return queryOptions({
+    queryKey: ['projects', 'detail', term],
+    queryFn: async ({ signal }) => {
+      const { data } = await erpApi.get<ProjectRecord>(`/projects/${encodeURIComponent(term)}`, {
+        signal,
+      });
+      if (!data?.client?.id || !Array.isArray(data.details) || !Array.isArray(data.invoices)) {
+        throw new Error('Ficha de proyecto incompleta');
+      }
+      return data;
+    },
+    retry: false,
+    networkMode: 'always',
+  });
+}
+
+export async function createProject(input: ProjectInput) {
+  return (await erpApi.post<Project>('/projects', input)).data;
+}
+
+export async function updateProject(id: string, input: ProjectPatch) {
+  return (await erpApi.patch<ProjectRecord>(`/projects/${id}`, input)).data;
+}
+
+export async function deleteProject(id: string) {
+  await erpApi.delete(`/projects/${id}`);
+}
+
+export function refreshProjects(cache: QueryClient) {
+  void cache.invalidateQueries({ queryKey: ['projects'] });
+  void cache.invalidateQueries({ queryKey: ['reports'] });
+}

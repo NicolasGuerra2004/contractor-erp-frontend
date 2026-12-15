@@ -1,10 +1,18 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  Navigate,
+  Outlet,
+  Route,
+  RouterProvider,
+  useLocation,
+} from 'react-router-dom';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { ErrorMessage, Loading } from '../components/ui/Feedback';
 import { AuthProvider } from '../context/AuthContext';
 import { useAuth } from '../context/auth-context';
 import { CollectionsPage } from '../pages/CollectionsPage';
-import { CreateProjectPage } from '../pages/CreateProjectPage';
+import { ClientsPage } from '../pages/ClientsPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { FixedExpensesPage } from '../pages/FixedExpensesPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -60,15 +68,30 @@ function AppRoutes() {
     );
   }
 
-  return (
-    <Routes>
-      <Route path="/login" element={<Navigate to={location.state?.from ?? '/'} replace />} />
+  return location.pathname === '/login' ? (
+    <Navigate to={location.state?.from ?? '/'} replace />
+  ) : (
+    <Outlet />
+  );
+}
+
+async function loadProjectEditor() {
+  const { CreateProjectPage } = await import('../pages/CreateProjectPage');
+  return { Component: CreateProjectPage };
+}
+
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <Route element={<AppRoutes />}>
+      <Route path="/login" />
       <Route element={<DashboardLayout />}>
         <Route index element={<DashboardPage />} />
         <Route path="folios" element={<ProjectsBoardPage />}>
-          <Route path="nuevo" element={<CreateProjectPage />} />
+          <Route path="nuevo" lazy={loadProjectEditor} />
+          <Route path="editar/:id" lazy={loadProjectEditor} />
         </Route>
-        <Route path="folios/detalle/:term?" element={<ProjectDetailPage />} />
+        <Route path="folios/detalle/:term" element={<ProjectDetailPage />} />
+        <Route path="folios/detalle" element={<Navigate to="/folios" replace />} />
         <Route path="cobranzas" element={<CollectionsPage />} />
         <Route path="servicios" element={<RecurringServicesPage />} />
         <Route path="gastos" element={<FixedExpensesPage />} />
@@ -76,21 +99,19 @@ function AppRoutes() {
         <Route path="projects" element={<Navigate to="/folios" replace />} />
         <Route path="invoices" element={<Navigate to="/cobranzas" replace />} />
         <Route path="debts" element={<Navigate to="/gastos" replace />} />
-        <Route path="clients" element={<PendingPage title="Clientes" />} />
+        <Route path="clients" element={<ClientsPage />} />
         <Route path="materials" element={<PendingPage title="Compras y materiales" />} />
         <Route path="tax" element={<PendingPage title="Estimación de IVA" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes>
-  );
-}
+    </Route>,
+  ),
+);
 
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </AuthProvider>
   );
 }

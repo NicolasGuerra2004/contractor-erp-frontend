@@ -21,7 +21,10 @@ export function Dialog({ label, className, onDismiss, children }: DialogProps) {
       ref={ref}
       aria-label={label}
       className={`text-ink ${className}`}
-      onCancel={onDismiss}
+      onCancel={(event) => {
+        event.preventDefault();
+        onDismiss();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onDismiss();
       }}

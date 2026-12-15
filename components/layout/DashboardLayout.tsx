@@ -1,5 +1,5 @@
 import {
-  ClipboardList,
+  Users,
   FilePlus2,
   FolderKanban,
   HandCoins,
@@ -20,7 +20,7 @@ const navigationItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/folios', label: 'Folios (Proyectos)', icon: FolderKanban },
   { to: '/folios/nuevo', label: 'Nuevo folio', icon: FilePlus2, sub: true },
-  { to: '/folios/detalle', label: 'Ficha de proyecto', icon: ClipboardList, sub: true },
+  { to: '/clients', label: 'Clientes', icon: Users, sub: true },
   { to: '/cobranzas', label: 'Cobranzas', icon: HandCoins },
   { to: '/gastos', label: 'Gastos fijos', icon: ReceiptText },
   { to: '/servicios', label: 'Servicios recurrentes', icon: Wallet, sub: true },
@@ -28,6 +28,7 @@ const navigationItems = [
 
 function Sidebar({ dismiss }: { dismiss?: () => void }) {
   const { user } = useAuth();
+  const { pathname } = useLocation();
   if (!user) return null;
   const initials = user.full_name
     .trim()
@@ -64,7 +65,7 @@ function Sidebar({ dismiss }: { dismiss?: () => void }) {
           <NavLink
             key={to}
             to={to}
-            end={to !== '/folios/detalle'}
+            end={to !== '/folios' || pathname === '/folios/nuevo'}
             onClick={dismiss}
             className={({ isActive }) =>
               `flex min-h-9 items-center gap-2 rounded px-2 py-1.5 font-medium md:min-h-8 ${sub ? 'ml-4 text-xs' : ''} ${
@@ -87,7 +88,7 @@ function Sidebar({ dismiss }: { dismiss?: () => void }) {
 export function DashboardLayout() {
   const { logout } = useAuth();
   const { pathname } = useLocation();
-  const preview = pathname !== '/';
+  const preview = !['/', '/clients'].includes(pathname) && !pathname.startsWith('/folios');
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

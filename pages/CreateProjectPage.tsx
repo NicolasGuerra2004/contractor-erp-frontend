@@ -1,128 +1,341 @@
-import { Boxes, Building2, FilePlus2, ReceiptText, X } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { getApiErrorMessage } from '../api/erpApi';
+import { documentError, uploadDocument } from '../api/files';
+import { createProject, projectQuery, refreshProjects, updateProject } from '../api/projects';
+import { ClientDialog } from '../components/clients/ClientDialog';
+import { BudgetEditor } from '../components/projects/BudgetEditor';
+import { DocumentPicker } from '../components/projects/Documents';
+import {
+  PaymentSection,
+  ProjectGeneral,
+  ProjectReview,
+} from '../components/projects/ProjectSections';
+import {
+  initialDraft,
+  projectChanges,
+  projectInput,
+  validateBudget,
+  validateGeneral,
+  type ProjectDraft,
+} from '../components/projects/budget';
 import { Dialog } from '../components/ui/Dialog';
-import { Field } from '../components/ui/Field';
-import { EmptyTable } from '../components/ui/ModuleParts';
+import { ErrorMessage, Loading } from '../components/ui/Feedback';
+import { QueryFeedback } from '../components/ui/QueryFeedback';
+import { useFormGuard } from '../components/ui/useFormGuard';
+import { useFormState } from '../context/sessionDraft';
+import type { Project, ProjectRecord } from '../types/project.types';
 
 const sections = [
-  { title: 'Cliente y obra', icon: Building2 },
-  { title: 'Presupuesto y finanzas', icon: ReceiptText },
-  { title: 'Insumos estimados', icon: Boxes },
+  { title: 'Cliente y obra', short: 'Obra', icon: Building2 },
+  { title: 'Presupuesto y partidas', short: 'Presupuesto', icon: ReceiptText },
+  { title: 'Modalidad de pago', short: 'Pago', icon: CreditCard },
+  { title: 'Documentación y revisión', short: 'Revisión', icon: Files },
 ];
 
-export function CreateProjectPage() {
+function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
+  const cache = useQueryClient();
   const navigate = useNavigate();
-  const [active, setActive] = useState(0);
-  const close = () => navigate('/folios', { replace: true });
+  const [initial] = useFormState('initial', () => initialDraft(existing));
+  const [draft, setDraft] = useFormState('project', initial);
+  const [active, setActive] = useFormState('tab', 0);
+  const [addingClient, setAddingClient] = useFormState('adding-client', false);
+  const [clientDirty, setClientDirty] = useFormState('client-dirty', false);
+  const [file, setFile] = useFormState<File | undefined>('file', undefined);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useFormState<Project | undefined>('saved', undefined);
+  const locked = !!existing?.invoices.some((invoice) => invoice.status !== 'CANCELLED');
+  const dirty = JSON.stringify(initial) !== JSON.stringify(draft);
+  const title = existing ? `Editar folio #${existing.sheet}` : 'Crear nuevo folio de proyecto';
+
+  const save = useMutation({
+    networkMode: 'always',
+    retry: false,
+    mutationFn: async () => {
+      let project = saved;
+      if (!project) {
+        const input = projectInput(draft);
+        if (existing) {
+          const patch = projectChanges(initial, input);
+          project = Object.keys(patch).length ? await updateProject(existing.id, patch) : existing;
+        } else {
+          project = await createProject(input);
+        }
+        if (!project?.id) throw new Error('El servidor no confirmó el folio.');
+        setSaved(project);
+      }
+      if (file) {
+        const result = await uploadDocument(project.id, file).catch((error) => {
+          if (!isAxiosError(error) || error.response?.status !== 401) refreshProjects(cache);
+          throw error;
+        });
+        project = { ...project, pdf_path: result.url };
+      }
+      return project;
+    },
+    onSuccess: (project) => {
+      refreshProjects(cache);
+      leave();
+      navigate(`/folios/detalle/${project.id}`, {
+        replace: true,
+        state: { notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.' },
+      });
+    },
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 404) {
+        void cache.invalidateQueries({ queryKey: ['clients'] });
+      }
+    },
+  });
+  const leave = useFormGuard(
+    clientDirty || !!file || (!saved && dirty),
+    save.isPending,
+    saved ? 'El folio ya está guardado. ¿Salir sin adjuntar el documento?' : undefined,
+  );
+
+  function change(patch: Partial<ProjectDraft>) {
+    setDraft((old) => ({ ...old, ...patch }));
+    setError('');
+    save.reset();
+  }
+  function switchTab(index: number) {
+    if (saved || save.isPending) return;
+    if (index > active) {
+      const general = validateGeneral(draft);
+      if (general) {
+        setActive(0);
+        setError(general);
+        return;
+      }
+      if (index > 1) {
+        const budget = validateBudget(draft);
+        if (budget) {
+          setActive(1);
+          setError(budget);
+          return;
+        }
+      }
+    }
+    setActive(index);
+    setError(index === 3 && file ? documentError(file) : '');
+    save.reset();
+  }
+  function close() {
+    if (!save.isPending)
+      navigate(saved ? `/folios/detalle/${saved.id}` : '/folios', { replace: true });
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (save.isPending) return;
+    if (active !== 3) {
+      switchTab(active + 1);
+      return;
+    }
+    if (saved && !file) return;
+    if (file && documentError(file)) {
+      setError(documentError(file));
+      return;
+    }
+    if (!saved && existing) {
+      const changes = projectChanges(initial, projectInput(draft));
+      if (!Object.keys(changes).length && !file) {
+        setError('No hay cambios para guardar.');
+        return;
+      }
+      if (changes.status && !window.confirm('¿Confirmas el cambio de estado del folio?')) return;
+      if (
+        changes.details?.length === 0 &&
+        !window.confirm('Se eliminarán todas las partidas del presupuesto. ¿Continuar?')
+      )
+        return;
+    }
+    if (
+      file &&
+      existing?.pdf_path &&
+      !window.confirm('¿Reemplazar el documento actual de este folio?')
+    )
+      return;
+    setError('');
+    save.mutate();
+  }
 
   return (
-    <Dialog
-      label="Crear nuevo folio de proyecto"
-      onDismiss={close}
-      className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[1040px] rounded-lg bg-card shadow-lg md:top-8 md:left-64 md:w-[calc(100%-17.5rem)]"
-    >
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-soft px-3 py-2">
-        <h1 className="section-title">
-          <span className="rounded bg-primary p-1 text-card">
-            <FilePlus2 size={16} aria-hidden />
-          </span>
-          Crear nuevo folio de proyecto
-        </h1>
-        <button aria-label="Cerrar" className="rounded p-1 hover:bg-selected" onClick={close}>
-          <X size={18} aria-hidden />
-        </button>
-      </header>
-      <div
-        className="flex flex-wrap gap-x-2 bg-sidebar px-3 pt-1"
-        role="group"
-        aria-label="Secciones del folio"
+    <>
+      <Dialog
+        label={title}
+        onDismiss={close}
+        className="dialog-panel max-w-[1040px] overflow-hidden md:top-8 md:left-64 md:max-h-[calc(100dvh-4rem)] md:w-[calc(100%-17.5rem)]"
       >
-        {sections.map(({ title, icon: Icon }, index) => (
-          <button
-            key={title}
-            aria-pressed={active === index}
-            className="flex items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-xs font-semibold text-muted hover:bg-soft aria-pressed:border-primary aria-pressed:text-primary"
-            onClick={() => setActive(index)}
+        <form
+          className="flex max-h-[93dvh] flex-col md:max-h-[calc(100dvh-4.25rem)]"
+          onSubmit={submit}
+          noValidate
+        >
+          <header className="form-bar shrink-0 border-b bg-soft">
+            <h1 className="section-title">
+              <span className="rounded bg-primary p-1 text-card">
+                <FilePlus2 size={16} aria-hidden />
+              </span>
+              {title}
+            </h1>
+            <button
+              type="button"
+              aria-label="Cerrar folio"
+              className="icon-btn"
+              disabled={save.isPending}
+              onClick={close}
+            >
+              <X size={18} />
+            </button>
+          </header>
+          <div
+            className="grid shrink-0 grid-cols-2 gap-1 bg-sidebar px-2 pt-1 sm:grid-cols-4 lg:flex lg:px-3"
+            role="group"
+            aria-label="Secciones del folio"
           >
-            <Icon size={16} aria-hidden /> {index + 1}. {title}
-          </button>
-        ))}
-      </div>
-      <fieldset disabled className="min-h-60 min-w-0 space-y-4 p-4">
-        {active === 0 && (
-          <>
-            <section className="space-y-2">
-              <h2 className="section-title">Información del cliente mandante</h2>
-              <div className="grid gap-3 lg:grid-cols-3">
-                <Field label="Nombre o razón social" />
-                <Field label="RUT" />
-                <Field label="Correo electrónico" />
-              </div>
-            </section>
-            <section className="space-y-2">
-              <h2 className="section-title">Datos de la obra</h2>
-              <div className="grid gap-3 lg:grid-cols-2">
-                <Field label="N.º de folio" />
-                <Field label="Título del proyecto" />
-                <Field label="Lugar de trabajo" />
-                <Field label="Responsable" />
-                <Field label="Fecha" placeholder="AAAA-MM-DD" />
-              </div>
-            </section>
-          </>
-        )}
-        {active === 1 && (
-          <div className="grid gap-3 lg:grid-cols-12">
-            <section className="card space-y-3 lg:col-span-7">
-              <h2 className="section-title">Presupuesto del proyecto</h2>
-              <Field label="Monto neto presupuestado (CLP)" />
-              <label className="block font-medium">
-                Modalidad de pago
-                <select className="field mt-1.5">
-                  <option>Seleccionar modalidad</option>
-                  <option>Pago único</option>
-                  <option>Anticipo</option>
-                  <option>Cuotas</option>
-                </select>
-              </label>
-            </section>
-            <section className="space-y-2 rounded-lg bg-sidebar p-3 lg:col-span-5">
-              <h2 className="section-title">Costos y utilidad estimada</h2>
-              <Field label="Costo presupuestado (CLP)" />
-              <Field label="Gastos generales (CLP)" />
-              <Field label="Utilidad esperada (CLP)" />
-            </section>
+            {sections.map(({ title: label, short, icon: Icon }, index) => (
+              <button
+                key={label}
+                aria-label={`${index + 1}. ${label}`}
+                type="button"
+                disabled={!!saved || save.isPending}
+                aria-pressed={active === index}
+                className="flex items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-xs font-semibold whitespace-nowrap text-muted hover:bg-soft aria-pressed:border-primary aria-pressed:text-primary"
+                onClick={() => switchTab(index)}
+              >
+                <Icon size={16} aria-hidden />
+                {index + 1}. <span className="hidden lg:inline">{label}</span>
+                <span className="lg:hidden">{short}</span>
+              </button>
+            ))}
           </div>
-        )}
-        {active === 2 && (
-          <EmptyTable
-            title="Detalle del presupuesto"
-            columns={[
-              'Ítem',
-              'Descripción',
-              'Unidad',
-              'Cantidad',
-              'Precio unitario (CLP)',
-              'Total (CLP)',
-            ]}
-            message="Las partidas del presupuesto aún no están disponibles."
-          />
-        )}
-      </fieldset>
-      <footer className="toolbar sticky bottom-0 border-t border-line/60 bg-sidebar p-3">
-        <p className="text-xs text-muted">
-          Vista previa. La creación de folios aún no está habilitada.
-        </p>
-        <div className="flex gap-2">
+          <div key={active} className="min-h-0 overflow-y-auto">
+            <fieldset disabled={save.isPending} className="min-h-60 min-w-0 space-y-4 p-4">
+              {active === 0 && (
+                <ProjectGeneral
+                  key={draft.client?.id}
+                  draft={draft}
+                  change={change}
+                  editing={!!existing}
+                  locked={locked}
+                  onCreateClient={() => setAddingClient(true)}
+                />
+              )}
+              {active === 1 && <BudgetEditor draft={draft} change={change} />}
+              {active === 2 && <PaymentSection draft={draft} change={change} locked={locked} />}
+              {active === 3 && (
+                <>
+                  {saved && !save.isPending && (
+                    <p role="status" className="notice">
+                      El folio #{saved.sheet} ya está guardado. El documento no se pudo confirmar.
+                      Puedes reintentar solo la carga o elegir otro archivo.
+                    </p>
+                  )}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <DocumentPicker
+                      path={existing?.pdf_path}
+                      file={file}
+                      onChange={(selected) => {
+                        setFile(selected);
+                        setError(selected ? documentError(selected) : '');
+                        save.reset();
+                      }}
+                    />
+                    <ProjectReview draft={draft} />
+                  </div>
+                </>
+              )}
+            </fieldset>
+          </div>
+          {(error || save.error) && (
+            <div className="max-h-28 overflow-auto px-3 pb-2">
+              <ErrorMessage message={error || getApiErrorMessage(save.error)} />
+            </div>
+          )}
+          <footer className="form-bar shrink-0 border-t">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={save.isPending}
+              onClick={close}
+            >
+              {saved ? 'Ver ficha' : 'Cancelar'}
+            </button>
+            <div className="flex flex-wrap gap-2">
+              {active > 0 && !saved && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={save.isPending}
+                  onClick={() => switchTab(active - 1)}
+                >
+                  Atrás
+                </button>
+              )}
+              <button
+                type="submit"
+                className="btn"
+                disabled={
+                  save.isPending ||
+                  (!!saved && !file) ||
+                  (!!file && active === 3 && !!documentError(file))
+                }
+              >
+                {save.isPending ? (
+                  <Loading label={saved ? 'Subiendo…' : 'Guardando…'} />
+                ) : active < 3 ? (
+                  'Siguiente'
+                ) : saved ? (
+                  'Reintentar carga'
+                ) : existing ? (
+                  'Guardar cambios'
+                ) : (
+                  'Crear folio'
+                )}
+              </button>
+            </div>
+          </footer>
+        </form>
+      </Dialog>
+      {addingClient && (
+        <ClientDialog
+          onDirty={setClientDirty}
+          onClose={() => setAddingClient(false)}
+          onSaved={(client) => {
+            change({ client });
+            setAddingClient(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function CreateProjectPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  // La edición necesita una lectura nueva antes de tomar la copia inicial del presupuesto.
+  const project = useQuery({
+    ...projectQuery(id ?? ''),
+    queryKey: ['editor', id ?? ''],
+    gcTime: 0,
+    enabled: !!id,
+  });
+  if (id && !project.data) {
+    const close = () => navigate('/folios', { replace: true });
+    return (
+      <Dialog label="Consultar folio" onDismiss={close} className="dialog-panel max-w-md">
+        <div className="p-4">
+          <QueryFeedback error={project.error} retry={project.refetch} />
           <button className="btn btn-secondary" onClick={close}>
             Cerrar
           </button>
-          <button className="btn" disabled>
-            Crear folio
-          </button>
         </div>
-      </footer>
-    </Dialog>
-  );
+      </Dialog>
+    );
+  }
+  return <ProjectEditor key={id ?? 'new'} existing={project.data} />;
 }

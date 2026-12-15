@@ -103,7 +103,15 @@ export function EmptyTable({ title, columns, message }: TableProps) {
   );
 }
 
-export function SearchField({ label }: { label: string }) {
+export function SearchField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value?: string;
+  onChange?: (value: string) => void;
+}) {
   return (
     <div className="relative w-full max-w-sm">
       <Search size={15} className="absolute top-2 left-2 text-muted" aria-hidden />
@@ -112,7 +120,9 @@ export function SearchField({ label }: { label: string }) {
         type="search"
         aria-label={label}
         placeholder={label}
-        disabled
+        value={value}
+        onChange={(event) => onChange?.(event.target.value)}
+        disabled={!onChange}
       />
     </div>
   );

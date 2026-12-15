@@ -21,6 +21,58 @@
     @apply bg-line;
   }
 
+  .btn-danger {
+    @apply bg-error enabled:hover:bg-error/90;
+  }
+
+  .icon-btn {
+    @apply inline-grid size-8 shrink-0 place-items-center rounded text-muted enabled:hover:bg-soft enabled:hover:text-primary disabled:opacity-50;
+  }
+
+  .icon-btn.danger {
+    @apply enabled:hover:bg-error-bg enabled:hover:text-error;
+  }
+
+  .dialog-panel {
+    @apply m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] rounded-lg border border-line bg-card shadow-lg;
+  }
+
+  .form-bar {
+    @apply flex flex-wrap items-center justify-between gap-2 border-line bg-sidebar px-4 py-2.5;
+  }
+
+  .notice {
+    @apply rounded bg-warning-bg/70 px-3 py-2 text-xs text-warning;
+  }
+
+  .table-head {
+    @apply bg-sidebar text-left text-caption tracking-wide text-muted uppercase;
+  }
+
+  .table-head th {
+    @apply px-2 py-2 font-semibold;
+  }
+
+  @media (width < 64rem) {
+    .budget-table,
+    .budget-table tbody {
+      @apply block;
+    }
+
+    .budget-table thead {
+      @apply sr-only;
+    }
+
+    .budget-table tbody tr {
+      @apply grid grid-cols-2 gap-1 p-1;
+    }
+
+    .budget-table td[data-label]::before {
+      content: attr(data-label);
+      @apply mb-1 block font-sans text-xs font-medium text-muted;
+    }
+  }
+
   .field {
     @apply block h-9 w-full min-w-0 rounded border border-line bg-card px-2.5 text-body text-ink;
     @apply placeholder:text-muted/80 focus:border-primary focus:outline-2 focus:outline-primary/20;

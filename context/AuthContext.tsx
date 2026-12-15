@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { erpApi, getApiErrorMessage, onSessionExpired, TOKEN_KEY } from '../api/erpApi';
 import type { AuthResponse, AuthSession, User } from '../types/auth.types';
 import { AuthContext } from './auth-context';
+import { clearRecoveredFormUnless, preserveFormOnExpiry } from './sessionDraft';
 
 const signedOut = { status: 'not-authenticated', user: null } as const;
 const checking = { status: 'checking', user: null } as const;
@@ -36,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(
     (error?: string) => {
+      if (!error) clearRecoveredFormUnless();
       localStorage.removeItem(TOKEN_KEY);
       queryClient.clear();
       setSession({ ...signedOut, error });
@@ -43,7 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
-  useEffect(() => onSessionExpired(clearSession), [clearSession]);
+  const owner = session.user?.id;
+  useEffect(
+    () =>
+      onSessionExpired((message) => {
+        preserveFormOnExpiry(owner);
+        clearSession(message);
+      }),
+    [clearSession, owner],
+  );
 
   useEffect(() => {
     let request: AbortController | undefined;
@@ -72,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event.storageArea !== localStorage || (event.key !== TOKEN_KEY && event.key !== null))
         return;
       request?.abort();
+      clearRecoveredFormUnless();
       queryClient.clear();
       const current = localStorage.getItem(TOKEN_KEY);
       setSession(current ? checking : signedOut);
@@ -93,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     const { data } = await erpApi.post<AuthResponse>('/auth/login', { email, password });
     const user = authenticatedUser(data);
+    clearRecoveredFormUnless(user.id);
     localStorage.setItem(TOKEN_KEY, data.token);
     setSession({ status: 'authenticated', user });
   }
