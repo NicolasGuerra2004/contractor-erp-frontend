@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { createPurchase, updatePurchase } from '../../api/materials';
+import { checkPurchase, createPurchase, updatePurchase } from '../../api/materials';
 import { useFormState } from '../../context/sessionDraft';
 import {
   documentTypes,
@@ -30,7 +30,8 @@ interface Props extends Events {
 }
 
 export function PurchaseDialog({ project, document: doc, ...events }: Props) {
-  const [initial] = useFormState('initial-purchase', () => purchaseDraft(project, doc));
+  const [original] = useFormState('original-purchase', doc);
+  const [initial] = useFormState('initial-purchase', () => purchaseDraft(project, original));
   const [draft, set] = useFormState('purchase', initial);
   const rows = draft.allocations;
   const allocated = distributed(draft);
@@ -38,9 +39,10 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
   const dirty = JSON.stringify(initial) !== JSON.stringify(draft);
   async function save() {
     const input = purchaseInput(draft);
-    if (!doc) return createPurchase(input);
+    if (!original) return createPurchase(input);
+    await checkPurchase(original);
     const changes = changedFields(purchaseInput(initial), input);
-    return Object.keys(changes).length ? updatePurchase(doc.id, changes) : doc;
+    return Object.keys(changes).length ? updatePurchase(original.id, changes) : original;
   }
   const shared = doc?.allocations.some((a) => a.project.id !== project.id);
   function change(patch: Partial<PurchaseDraft>) {

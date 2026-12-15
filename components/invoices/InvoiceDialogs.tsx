@@ -1,4 +1,4 @@
-import { createInvoice, updateInvoice } from '../../api/invoices';
+import { checkInvoice, createInvoice, updateInvoice } from '../../api/invoices';
 import { useFormState } from '../../context/sessionDraft';
 import type { InvoiceRecord, ProjectRef } from '../../types/finance.types';
 import { paymentModes } from '../../types/project.types';
@@ -53,7 +53,8 @@ export function InvoiceDialog({
   invoice,
   ...events
 }: Events & { project: ProjectRef; invoice?: InvoiceRecord }) {
-  const [initial] = useFormState('initial-invoice', () => invoiceDraft(project, invoice));
+  const [original] = useFormState('original-invoice', invoice);
+  const [initial] = useFormState('initial-invoice', () => invoiceDraft(project, original));
   const [draft, set] = useFormState('invoice', initial);
   const cancelled = draft.status === 'CANCELLED';
   const single = draft.project.payment_modality === 'SINGLE_PAYMENT';
@@ -65,9 +66,10 @@ export function InvoiceDialog({
   }
   async function save() {
     const input = invoiceInput(draft);
-    if (!invoice) return createInvoice(input);
+    if (!original) return createInvoice(input);
+    await checkInvoice(original);
     const patch = changedFields(invoiceInput(initial), input);
-    return Object.keys(patch).length ? updateInvoice(invoice.id, patch) : invoice;
+    return Object.keys(patch).length ? updateInvoice(original.id, patch) : original;
   }
   return (
     <RecordDialog
@@ -216,7 +218,7 @@ type PaymentProps = Events & {
   invoice: Pick<InvoiceRecord, 'id' | 'total_amount' | 'installment_number' | 'sii_number'> & {
     project: Pick<ProjectRef, 'sheet'>;
   };
-  beforePay?: () => Promise<void>;
+  beforePay: () => Promise<void>;
 };
 
 export function PaymentDialog({ invoice, beforePay, ...events }: PaymentProps) {
@@ -231,7 +233,7 @@ export function PaymentDialog({ invoice, beforePay, ...events }: PaymentProps) {
       dirty={date !== santiagoToday()}
       validate={() => (date ? undefined : 'Selecciona la fecha de pago.')}
       save={async () => {
-        await beforePay?.();
+        await beforePay();
         return updateInvoice(invoice.id, { status: 'PAID', paid_at: date });
       }}
     >
@@ -270,7 +272,10 @@ export function CreditDialog({ invoice, ...events }: ActionProps) {
       success="Factura anulada con nota de crédito."
       dirty={!!note.number || !!note.reason || note.date !== santiagoToday()}
       validate={() => creditError(note, invoice.issue_date)}
-      save={() => updateInvoice(invoice.id, { status: 'CANCELLED', ...creditInput(note) })}
+      save={async () => {
+        await checkInvoice(invoice);
+        return updateInvoice(invoice.id, { status: 'CANCELLED', ...creditInput(note) });
+      }}
     >
       <p>
         Folio #{invoice.project.sheet} · Cuota {invoice.installment_number} ·{' '}

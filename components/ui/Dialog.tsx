@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 interface DialogProps {
   label: string;
@@ -10,7 +10,8 @@ interface DialogProps {
 export function Dialog({ label, className, onDismiss, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
+  // Cerrar antes de desmontar el nodo permite al navegador devolver el foco al botón de origen.
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();

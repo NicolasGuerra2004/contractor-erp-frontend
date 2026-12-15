@@ -3,9 +3,9 @@ import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getApiErrorMessage } from '../api/erpApi';
+import { getApiErrorMessage, RecordChangedError } from '../api/erpApi';
 import { documentError, uploadDocument } from '../api/files';
-import { createProject, projectQuery, refreshProjects, updateProject } from '../api/projects';
+import { createProject, getProject, projectQuery, refreshProjects, updateProject } from '../api/projects';
 import { ClientDialog } from '../components/clients/ClientDialog';
 import { BudgetEditor } from '../components/projects/BudgetEditor';
 import { DocumentPicker } from '../components/projects/Documents';
@@ -59,6 +59,13 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
       if (!project) {
         const input = projectInput(draft);
         if (existing) {
+          const latest = await getProject(existing.id);
+          // Editar solo partidas puede dejar intacta la fecha de modificación del proyecto.
+          const changes = projectChanges(initial, projectInput(initialDraft(latest)));
+          if (Object.keys(changes).length || (file && latest.pdf_path !== existing.pdf_path))
+            throw new RecordChangedError(
+              'El folio cambió. No se guardaron cambios. Revisa tus datos y vuelve a abrir el folio.',
+            );
           const patch = projectChanges(initial, input);
           project = Object.keys(patch).length ? await updateProject(existing.id, patch) : existing;
         } else {
@@ -85,6 +92,7 @@ function ProjectEditor({ existing }: { existing?: ProjectRecord }) {
       });
     },
     onError: (error) => {
+      if (error instanceof RecordChangedError) refreshProjects(cache);
       if (isAxiosError(error) && error.response?.status === 404) {
         void cache.invalidateQueries({ queryKey: ['clients'] });
       }

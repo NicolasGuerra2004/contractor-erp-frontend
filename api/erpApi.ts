@@ -1,15 +1,24 @@
 /// <reference types="vite/client" />
 
-import axios, { isAxiosError } from 'axios';
+import axios, { CanceledError, isAxiosError } from 'axios';
 
 export const TOKEN_KEY = 'erp_token';
 
 export const erpApi = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL: import.meta.env?.VITE_API_URL,
   timeout: 15000,
 });
 
+// Las mutaciones, descargas y el login no reciben la señal de TanStack Query.
+let sessionRequests = new AbortController();
+
+export function cancelSessionRequests() {
+  sessionRequests.abort();
+  sessionRequests = new AbortController();
+}
+
 erpApi.interceptors.request.use((config) => {
+  config.signal ??= sessionRequests.signal;
   const token = localStorage.getItem(TOKEN_KEY);
   if (token && config.url !== '/auth/login') {
     config.headers.Authorization = `Bearer ${token}`;
@@ -17,9 +26,25 @@ erpApi.interceptors.request.use((config) => {
   return config;
 });
 
+// El token puede cambiar antes de que esta pestaña reciba el evento storage.
+erpApi.interceptors.response.use((response) => {
+  const authorization = response.config.headers.Authorization;
+  if (authorization && authorization !== `Bearer ${localStorage.getItem(TOKEN_KEY)}`)
+    throw new CanceledError('La sesión cambió.');
+  return response;
+});
+
+function incorrectPassword(error: unknown) {
+  return (
+    isAxiosError(error) &&
+    error.config?.url === '/auth/change-password' &&
+    error.response?.data?.message === 'Current password is incorrect'
+  );
+}
+
 export function onSessionExpired(handleExpiry: (message: string) => void) {
   const id = erpApi.interceptors.response.use(undefined, (error: unknown) => {
-    if (isAxiosError(error) && error.response?.status === 401) {
+    if (isAxiosError(error) && error.response?.status === 401 && !incorrectPassword(error)) {
       const token = localStorage.getItem(TOKEN_KEY);
       // Una respuesta tardía de una sesión anterior no debe cerrar la actual.
       if (token && error.config?.headers.Authorization === `Bearer ${token}`) {
@@ -115,6 +140,7 @@ export function getApiErrorMessage(error: unknown): string {
     case 413:
       return 'El archivo supera el límite de 10 MB.';
     case 401:
+      if (incorrectPassword(error)) return 'La contraseña actual no es correcta.';
       return error.config?.url === '/auth/login'
         ? 'Correo o contraseña incorrectos, o cuenta inactiva.'
         : 'Tu sesión ya no es válida. Vuelve a iniciar sesión.';

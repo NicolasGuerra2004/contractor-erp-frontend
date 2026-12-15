@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from './auth-context';
 
-// Los borradores solo viven en memoria y se recuperan tras un 401 de la misma cuenta.
+// Tras un 401 o una renovación en otra pestaña, solo la misma cuenta recupera el borrador en memoria.
 const mounted = new Map<string, unknown>();
 let recovery: { owner: string; values: Map<string, unknown> } | undefined;
 

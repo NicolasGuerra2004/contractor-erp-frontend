@@ -22,18 +22,19 @@ export async function getProjects(
   return data;
 }
 
+export async function getProject(term: string, signal?: AbortSignal) {
+  const { data } = await erpApi.get<ProjectRecord>(`/projects/${encodeURIComponent(term)}`, {
+    signal,
+  });
+  if (!data?.client?.id || !Array.isArray(data.details) || !Array.isArray(data.invoices))
+    throw new Error('Ficha de proyecto incompleta');
+  return data;
+}
+
 export function projectQuery(term: string) {
   return queryOptions({
     queryKey: ['projects', 'detail', term],
-    queryFn: async ({ signal }) => {
-      const { data } = await erpApi.get<ProjectRecord>(`/projects/${encodeURIComponent(term)}`, {
-        signal,
-      });
-      if (!data?.client?.id || !Array.isArray(data.details) || !Array.isArray(data.invoices)) {
-        throw new Error('Ficha de proyecto incompleta');
-      }
-      return data;
-    },
+    queryFn: ({ signal }) => getProject(term, signal),
     retry: false,
     networkMode: 'always',
   });

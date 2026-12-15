@@ -74,8 +74,8 @@
   }
 
   .field {
-    @apply block h-9 w-full min-w-0 rounded border border-line bg-card px-2.5 text-body text-ink;
-    @apply placeholder:text-muted/80 focus:border-primary focus:outline-2 focus:outline-primary/20;
+    @apply block h-9 w-full min-w-0 rounded border border-muted/75 bg-card px-2.5 text-body text-ink;
+    @apply placeholder:text-muted focus:border-primary focus:outline-2 focus:outline-primary;
     @apply disabled:bg-surface disabled:text-muted;
   }
 

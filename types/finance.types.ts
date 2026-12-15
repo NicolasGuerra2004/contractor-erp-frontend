@@ -37,6 +37,7 @@ export interface Purchase extends PurchaseFields {
   receipt_path: string | null;
 }
 export interface PurchaseDocument extends Purchase {
+  updated_at: string;
   allocations: (Allocation & { id: string; project: ProjectRef })[];
 }
 export interface Material extends Allocation {
@@ -71,4 +72,5 @@ export interface Invoice extends Omit<InvoiceInput, 'project_id'> {
 }
 export interface InvoiceRecord extends Invoice {
   project: ProjectRef;
+  updated_at: string;
 }
