@@ -1,3 +1,4 @@
+import { Updater } from '../components/layout/Updater';
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -11,10 +12,8 @@ import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { ErrorMessage, Loading } from '../components/ui/Feedback';
 import { AuthProvider } from '../context/AuthContext';
 import { useAuth } from '../context/auth-context';
-import { ClientsPage } from '../pages/ClientsPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { LoginPage } from '../pages/LoginPage';
-import { ProjectsBoardPage } from '../pages/ProjectsBoardPage';
 
 function AppRoutes() {
   const auth = useAuth();
@@ -73,7 +72,12 @@ const router = createBrowserRouter(
       <Route path="/login" />
       <Route element={<DashboardLayout />}>
         <Route index element={<DashboardPage />} />
-        <Route path="folios" element={<ProjectsBoardPage />}>
+        <Route
+          path="folios"
+          lazy={async () => ({
+            Component: (await import('../pages/ProjectsBoardPage')).ProjectsBoardPage,
+          })}
+        >
           <Route path="nuevo" lazy={loadProjectEditor} />
           <Route path="editar/:id" lazy={loadProjectEditor} />
         </Route>
@@ -90,12 +94,7 @@ const router = createBrowserRouter(
             Component: (await import('../pages/CollectionsPage')).CollectionsPage,
           })}
         />
-        <Route
-          path="servicios"
-          lazy={async () => ({
-            Component: (await import('../pages/RecurringServicesPage')).RecurringServicesPage,
-          })}
-        />
+        <Route path="servicios" element={<Navigate to="/gastos" replace />} />
         <Route
           path="gastos"
           lazy={async () => ({
@@ -106,7 +105,12 @@ const router = createBrowserRouter(
         <Route path="projects" element={<Navigate to="/folios" replace />} />
         <Route path="invoices" element={<Navigate to="/cobranzas" replace />} />
         <Route path="debts" element={<Navigate to="/gastos" replace />} />
-        <Route path="clients" element={<ClientsPage />} />
+        <Route
+          path="clients"
+          lazy={async () => ({
+            Component: (await import('../pages/ClientsPage')).ClientsPage,
+          })}
+        />
         <Route path="materials" element={<Navigate to="/folios" replace />} />
         <Route path="tax" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -119,6 +123,7 @@ export function App() {
   return (
     <AuthProvider>
       <RouterProvider router={router} />
+      <Updater />
     </AuthProvider>
   );
 }

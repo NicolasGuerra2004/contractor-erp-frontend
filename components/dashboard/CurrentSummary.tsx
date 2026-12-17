@@ -8,7 +8,8 @@ function ProjectSummary({ projects }: Pick<DashboardReport, 'projects'>) {
   const rows = [
     { label: 'Pendientes', value: projects.PENDING, color: 'bg-warning' },
     { label: 'Completados', value: projects.COMPLETED, color: 'bg-primary-hover' },
-    { label: 'Cancelados', value: projects.CANCELLED, color: 'bg-muted' },
+    { label: 'Cancelados (pagados)', value: projects.PAID, color: 'bg-primary' },
+    { label: 'No realizados', value: projects.CANCELLED, color: 'bg-muted' },
   ];
   const total = rows.reduce((sum, row) => sum + row.value, 0);
 
@@ -80,7 +81,7 @@ interface CurrentSummaryProps {
 }
 
 export function CurrentSummary({ report, updatedAt, onCollectionsDetail }: CurrentSummaryProps) {
-  const { collections, projects } = report;
+  const { collections, projects, budgets, outstanding } = report;
   const hasOverdue = collections.overdue_count > 0;
   return (
     <section aria-labelledby="current-heading" className="space-y-3">
@@ -95,6 +96,44 @@ export function CurrentSummary({ report, updatedAt, onCollectionsDetail }: Curre
           </span>
         </h2>
         <p className="text-xs text-muted">Incluye todos los períodos</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        {[
+          {
+            label: 'Trabajos pendientes',
+            value: budgets.pending_net,
+            detail: quantity(projects.PENDING, 'folio') + ' · presupuesto neto',
+            link: '/folios?estado=PENDING',
+          },
+          {
+            label: 'Por facturar de trabajos completados',
+            value: budgets.remaining_total,
+            detail: quantity(budgets.remaining_count, 'folio') + ' · con IVA',
+            link: '/folios?estado=COMPLETED',
+          },
+          {
+            label: 'Cuentas por pagar',
+            value: outstanding.amount,
+            detail:
+              quantity(outstanding.count, 'cuenta') +
+              ' · ' +
+              outstanding.overdue_count +
+              (outstanding.overdue_count === 1 ? ' vencida · ' : ' vencidas · ') +
+              outstanding.today_count +
+              ' para hoy',
+            link: '/gastos?pendientes=1',
+          },
+        ].map(({ label, value, detail, link }) => (
+          <Link key={link} className="card flex flex-col gap-1 hover:border-primary" to={link}>
+            <span className="toolbar text-sm font-semibold">
+              {label} <ArrowRight size={15} className="text-primary" />
+            </span>
+            <strong className="mt-auto text-2xl tracking-tight tabular-nums wrap-anywhere">
+              {money(value)}
+            </strong>
+            <span className="text-xs text-muted">{detail}</span>
+          </Link>
+        ))}
       </div>
       <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-12">
         <section className="card flex flex-col gap-3 xl:col-span-7">
@@ -113,7 +152,7 @@ export function CurrentSummary({ report, updatedAt, onCollectionsDetail }: Curre
               <dl className="grid flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 <div className="rounded bg-sidebar p-3">
                   <dt className="toolbar text-xs font-semibold">
-                    Total pendiente
+                    Total pendiente con IVA
                     <span className="text-caption font-medium text-muted">
                       {quantity(collections.pending_count, 'factura')}
                     </span>
@@ -131,7 +170,7 @@ export function CurrentSummary({ report, updatedAt, onCollectionsDetail }: Curre
                 </div>
                 <div className={`rounded p-3 ${hasOverdue ? 'bg-error-bg/50' : 'bg-surface'}`}>
                   <dt className="toolbar text-xs font-semibold">
-                    Saldo vencido
+                    Saldo vencido con IVA
                     <span className={`text-caption ${hasOverdue ? 'text-error' : 'text-muted'}`}>
                       {quantity(collections.overdue_count, 'factura')}
                     </span>

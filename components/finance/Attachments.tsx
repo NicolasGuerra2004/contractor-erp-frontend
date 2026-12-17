@@ -19,6 +19,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
     version: number,
     label: string,
     path?: string | null,
+    name = 'Presupuesto',
   ) {
     return (
       <div key={id} className="toolbar border-t border-line/60 py-2">
@@ -28,7 +29,11 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {path ? (
-            <DownloadButton path={path} folder={folder} />
+            <DownloadButton
+              name={'Folio-' + project.sheet + '_' + name}
+              path={path}
+              folder={folder}
+            />
           ) : (
             <span className="text-xs text-muted">Sin adjunto</span>
           )}
@@ -64,6 +69,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
                 ' · ' +
                 (p.supplier || 'Sin proveedor'),
               p.receipt_path,
+              'Compra-' + p.document_number,
             ),
           )
         ) : (
@@ -83,6 +89,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
                 i.installment_number +
                 (i.status === 'CANCELLED' ? ' · Anulada' : ''),
               i.pdf_path,
+              'Factura-' + (i.sii_number ?? 'Borrador-' + i.installment_number),
             ),
           )
         ) : (

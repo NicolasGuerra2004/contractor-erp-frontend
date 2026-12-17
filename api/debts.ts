@@ -1,13 +1,14 @@
 import { civilDate } from '../utils/values';
 import { queryOptions } from '@tanstack/react-query';
 import type { Page } from '../types/client.types';
-import { serviceNames, type Debt, type DebtInput } from '../types/debt.types';
+import { recurrences, serviceNames, type Debt, type DebtInput } from '../types/debt.types';
 import { erpApi, RecordChangedError } from './erpApi';
 
 function validDebt(d: Debt) {
   return (
     typeof d?.id === 'string' &&
     !!d.id &&
+    Object.hasOwn(recurrences, d.recurrence) &&
     Object.hasOwn(serviceNames, d.service_type) &&
     /^\d{4}-(0[1-9]|1[0-2])$/.test(d.period) &&
     civilDate(d.due_date) &&
@@ -64,18 +65,6 @@ export function debtsQuery(period?: string) {
   });
 }
 
-export const pendingQuery = queryOptions({
-  queryKey: ['debts', 'pending'],
-  queryFn: async ({ signal }) => {
-    const { data } = await erpApi.get<Debt[]>('/debts/pending', { signal });
-    if (!Array.isArray(data) || !data.every((d) => validDebt(d) && !d.is_paid))
-      throw new Error('Pendientes incompletos');
-    return data;
-  },
-  retry: false,
-  networkMode: 'always',
-});
-
 export async function createDebt(input: DebtInput) {
   const { data } = await erpApi.post<Debt>('/debts', input);
   if (!data?.id) throw new Error('Registro sin confirmar');
@@ -86,7 +75,7 @@ export async function checkDebt(debt: Debt) {
   const { data } = await erpApi.get<Debt>('/debts/' + debt.id);
   if (!validDebt(data) || data.id !== debt.id || data.updated_at !== debt.updated_at)
     throw new RecordChangedError(
-      'La obligación cambió. Cierra este diálogo y revisa los datos actualizados antes de continuar.',
+      'La cuenta cambió. Cierra este diálogo y revisa los datos actualizados antes de continuar.',
     );
 }
 

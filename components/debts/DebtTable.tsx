@@ -1,6 +1,6 @@
 import { CirclePlus, CopyPlus, History, Paperclip, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { serviceNames, type ServiceType, type Debt } from '../../types/debt.types';
+import { recurrences, serviceNames, type ServiceType, type Debt } from '../../types/debt.types';
 import { dueDate, money, periodLabel } from '../dashboard/format';
 import { Pager } from '../finance/Fields';
 import { DownloadButton } from '../projects/Documents';
@@ -72,7 +72,7 @@ function PaymentStatus({ debt: d, today }: { debt: Debt; today: string }) {
   return (
     <div className="space-y-1">
       <span className={'inline-block rounded px-2 py-0.5 font-semibold ' + color[status]}>
-        {status}
+        {{ Pagado: 'Pagada', Pendiente: 'Pendiente de pago', Vencido: 'Vencida' }[status]}
       </span>
       {d.paid_at && <p className="font-mono text-caption">{dueDate(d.paid_at)}</p>}
       {d.is_paid !== !!d.paid_at ? (
@@ -118,12 +118,12 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                 Servicio
               </th>
               <th scope="col" className="w-[14%]">
-                {history ? 'Último período' : 'Período'}
+                Período
                 <br />
                 Vencimiento
               </th>
               <th scope="col" className="w-[13%] text-right">
-                {history ? 'Último monto' : 'Monto'} (CLP)
+                Monto (CLP)
               </th>
               <th scope="col" className="w-[13%] text-center">
                 Estado y pago
@@ -162,10 +162,16 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                   </td>
                   <td className="text-muted max-xl:col-span-2 max-xl:row-start-2">
                     {serviceNames[d.service_type]}
+                    <p className="text-caption font-semibold text-primary">
+                      {recurrences[d.recurrence]}
+                    </p>
+                    {history && d.recurrence === 'MONTHLY' && (
+                      <button className="text-link mt-1" onClick={() => history(d)}>
+                        <History size={14} /> Historial
+                      </button>
+                    )}
                   </td>
-                  <td
-                    data-label={history ? 'Último período y vencimiento' : 'Período y vencimiento'}
-                  >
+                  <td data-label="Período y vencimiento">
                     <p className="text-muted">{periodLabel(d.period)}</p>
                     <strong
                       className={
@@ -180,7 +186,7 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                   </td>
                   <td
                     className="text-right font-mono font-bold tabular-nums"
-                    data-label={history ? 'Último monto (CLP)' : 'Monto (CLP)'}
+                    data-label="Monto (CLP)"
                   >
                     {money(d.amount)}
                   </td>
@@ -189,7 +195,12 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                   </td>
                   <td className="max-xl:text-right">
                     {d.receipt_path ? (
-                      <DownloadButton folder="debts" label="Descargar" path={d.receipt_path} />
+                      <DownloadButton
+                        name={'Gasto-' + d.service_type + '-' + d.period}
+                        folder="debts"
+                        label="Descargar"
+                        path={d.receipt_path}
+                      />
                     ) : (
                       <button
                         type="button"
@@ -205,13 +216,13 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                     <div className="flex flex-wrap items-center justify-end gap-1 max-xl:justify-between">
                       <button
                         className="icon-btn xl:size-7 text-primary"
-                        title="Editar obligación"
-                        aria-label="Editar obligación"
+                        title="Editar cuenta"
+                        aria-label="Editar cuenta"
                         onClick={() => open({ kind: 'edit', debt: d })}
                       >
                         <Pencil size={15} />
                       </button>
-                      {history ? (
+                      {d.recurrence === 'MONTHLY' && (
                         <button
                           className="icon-btn xl:size-7 text-primary"
                           aria-label="Usar como referencia"
@@ -220,35 +231,24 @@ export function DebtTable({ rows, title, today, open, history, offset, move, emp
                         >
                           <CopyPlus size={16} />
                         </button>
-                      ) : (
-                        <button
-                          className="icon-btn xl:size-7 danger"
-                          title="Eliminar obligación"
-                          aria-label="Eliminar obligación"
-                          onClick={() => open({ kind: 'delete', debt: d })}
-                        >
-                          <Trash2 size={15} />
-                        </button>
                       )}
-                      {history ? (
-                        <button
-                          className="btn btn-secondary px-2 text-xs"
-                          onClick={() => history(d)}
-                        >
-                          <History size={15} />
-                          Historial
-                        </button>
-                      ) : (
-                        <button
-                          className={
-                            'btn whitespace-nowrap px-1.5 text-xs ' +
-                            (d.is_paid ? 'btn-secondary' : '')
-                          }
-                          onClick={() => open({ kind: 'pay', debt: d })}
-                        >
-                          {pay}
-                        </button>
-                      )}
+                      <button
+                        className="icon-btn xl:size-7 danger"
+                        title="Eliminar cuenta"
+                        aria-label="Eliminar cuenta"
+                        onClick={() => open({ kind: 'delete', debt: d })}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      <button
+                        className={
+                          'btn whitespace-nowrap px-1.5 text-xs ' +
+                          (d.is_paid ? 'btn-secondary' : '')
+                        }
+                        onClick={() => open({ kind: 'pay', debt: d })}
+                      >
+                        {pay}
+                      </button>
                     </div>
                   </td>
                 </tr>

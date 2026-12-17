@@ -4,7 +4,7 @@ import type { VersionedFolder } from '../../api/files';
 export type Operation =
   | { kind: 'purchase'; id?: string }
   | { kind: 'deletePurchase'; id: string }
-  | { kind: 'invoice'; id?: string }
+  | { kind: 'invoice'; id?: string; installment?: number }
   | { kind: 'pay' | 'reverse' | 'cancel' | 'deleteInvoice'; id: string }
   | {
       kind: 'attach';

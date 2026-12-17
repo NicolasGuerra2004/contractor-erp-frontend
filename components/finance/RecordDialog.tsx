@@ -1,3 +1,5 @@
+import { PdfImport } from '../projects/PdfImport';
+import type { TextCell } from '../../utils/extract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { X } from 'lucide-react';
@@ -6,7 +8,7 @@ import { flushSync } from 'react-dom';
 import { getApiErrorMessage, isVersionConflict, RecordChangedError } from '../../api/erpApi';
 import { documentError, uploadDocument, type FileFolder } from '../../api/files';
 import { useFormState } from '../../context/sessionDraft';
-import { DocumentPicker } from '../projects/Documents';
+import { DocumentPicker, ReviewLayout } from '../projects/Documents';
 import { Dialog } from '../ui/Dialog';
 import { ErrorMessage, Loading } from '../ui/Feedback';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
@@ -16,6 +18,7 @@ import { refreshFinance, type Events } from './actions';
 
 type Saved = { id: string; version?: number; path?: string | null };
 interface Props extends Events {
+  importInvoice?: (page: TextCell[]) => void;
   reload?: Reload;
   title: string;
   submitLabel: string;
@@ -31,6 +34,7 @@ interface Props extends Events {
 }
 
 export function RecordDialog({
+  importInvoice,
   title,
   submitLabel,
   success,
@@ -46,6 +50,10 @@ export function RecordDialog({
   close,
   done,
 }: Props) {
+  const [start, setStart] = useFormState<'manual' | 'failed' | 'pdf' | null>(
+    'invoice-start',
+    importInvoice ? null : 'manual',
+  );
   const cache = useQueryClient();
   const [file, setFile] = useFormState<File | undefined>('finance-file', undefined);
   const [saved, setSaved] = useFormState<Saved | undefined>('finance-saved', undefined);
@@ -87,6 +95,7 @@ export function RecordDialog({
     },
     onSuccess: () => {
       refreshFinance(cache);
+      leave();
       done(success);
     },
     onError: (err) => {
@@ -123,9 +132,12 @@ export function RecordDialog({
   const warning = savedId
     ? 'El registro ya está guardado. ¿Salir sin adjuntar el archivo?'
     : undefined;
-  useFormGuard(hasChanges, pending, warning);
+  const leave = useFormGuard(hasChanges, pending, warning);
   function dismiss() {
-    if (!pending && (!hasChanges || confirmDiscard(warning))) close();
+    if (!pending && (!hasChanges || confirmDiscard(warning))) {
+      leave();
+      close();
+    }
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -137,7 +149,13 @@ export function RecordDialog({
     )
       return setError('Revisa las fechas ingresadas.');
     const issue = (!savedId && validate?.()) || (file && documentError(file));
-    if (issue) return setError(issue);
+    if (issue) {
+      setError(issue);
+      e.currentTarget
+        .querySelector<HTMLElement>('input:invalid:not(:disabled), select:invalid:not(:disabled)')
+        ?.focus();
+      return;
+    }
     if ((savedId || attachment?.onlyFile) && !file)
       return setError('Selecciona el archivo que quieres subir.');
     if (!dirty && !file && attachment) return setError('No hay cambios para guardar.');
@@ -160,6 +178,18 @@ export function RecordDialog({
     setError('');
     mutation.mutate();
   }
+  if (importInvoice && !start)
+    return (
+      <PdfImport
+        label="factura"
+        cancel={close}
+        apply={(pages) => importInvoice(pages[0])}
+        start={(selected, failed) => {
+          setFile(selected);
+          setStart(!selected ? 'manual' : failed ? 'failed' : 'pdf');
+        }}
+      />
+    );
   return (
     <Dialog
       label={title}
@@ -187,7 +217,7 @@ export function RecordDialog({
             <X size={18} />
           </button>
         </header>
-        <div className="min-h-0 overflow-y-auto">
+        <ReviewLayout file={file} failed={start === 'failed'}>
           <fieldset
             className="min-w-0 space-y-4 p-4"
             disabled={pending || changed || review === 'blocked'}
@@ -211,6 +241,7 @@ export function RecordDialog({
                 path={path}
                 onChange={(value) => {
                   setFile(value);
+                  setStart('manual');
                   setError(value ? documentError(value) : '');
                   mutation.reset();
                 }}
@@ -218,7 +249,7 @@ export function RecordDialog({
               />
             )}
           </fieldset>
-        </div>
+        </ReviewLayout>
         {uncertain && !savedId && (
           <p className="notice">Verifica si el registro se guardó antes de repetir la operación.</p>
         )}

@@ -19,6 +19,15 @@ export function AmountFields({
   change: (patch: Partial<AmountDraft>) => void;
   disabled?: boolean;
 }) {
+  function updateAmount(key: 'net_amount' | 'iva_amount', amount: string) {
+    const next = { ...value, [key]: amount };
+    change({
+      [key]: amount,
+      ...(integer(next.net_amount) && integer(next.iva_amount)
+        ? { total_amount: String(Number(next.net_amount) + Number(next.iva_amount)) }
+        : {}),
+    });
+  }
   const sum =
     integer(value.net_amount) && integer(value.iva_amount)
       ? Number(value.net_amount) + Number(value.iva_amount)
@@ -32,7 +41,7 @@ export function AmountFields({
           required
           className="font-mono"
           value={value.net_amount}
-          onChange={(e) => change({ net_amount: e.target.value })}
+          onChange={(e) => updateAmount('net_amount', e.target.value)}
         />
         <Field
           label="IVA (CLP)"
@@ -40,7 +49,7 @@ export function AmountFields({
           required
           className="font-mono"
           value={value.iva_amount}
-          onChange={(e) => change({ iva_amount: e.target.value })}
+          onChange={(e) => updateAmount('iva_amount', e.target.value)}
         />
         <div className="col-span-2 sm:col-span-1">
           <Field
@@ -59,13 +68,7 @@ export function AmountFields({
             Neto + IVA <b className="font-mono">{money(sum)}</b>
           </span>
           {String(sum) !== value.total_amount && (
-            <button
-              type="button"
-              className="text-link"
-              onClick={() => change({ total_amount: String(sum) })}
-            >
-              Usar suma
-            </button>
+            <span className="text-warning">Revisa el total</span>
           )}
         </div>
       )}

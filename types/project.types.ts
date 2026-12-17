@@ -4,7 +4,8 @@ import type { Invoice } from './finance.types';
 export const projectStatuses = {
   PENDING: 'Pendiente',
   COMPLETED: 'Completado',
-  CANCELLED: 'Cancelado',
+  PAID: 'Cancelado (pagado)',
+  CANCELLED: 'No realizado',
 } as const;
 export const paymentModes = {
   SINGLE_PAYMENT: 'Pago único',
@@ -17,12 +18,18 @@ export type PaymentMode = keyof typeof paymentModes;
 export type Unit = (typeof units)[number];
 
 export interface BudgetItem {
-  item_number: number;
+  item_number: string | number;
+  heading?: boolean;
   description: string;
   quantity: number;
   unit_price: number;
   total: number;
   unit: Unit;
+}
+
+export interface PlannedPayment {
+  amount: number;
+  expected_date: string | null;
 }
 
 export interface ProjectInput {
@@ -31,9 +38,13 @@ export interface ProjectInput {
   title: string;
   work_place?: string | null;
   assignee?: string | null;
+  assignee_email?: string | null;
+  prepared_by?: string | null;
   date: string;
   status: ProjectStatus;
   payment_modality: PaymentMode;
+  payment_plan?: PlannedPayment[] | null;
+  markup_bps?: number | null;
   total_cost: number;
   general_expenses: number;
   utilities: number;
@@ -53,4 +64,16 @@ export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
 export interface ProjectRecord extends Project {
   details: BudgetItem[];
   invoices: Invoice[];
+  orders: { id: string; number: string; date: string; pdf_path: string }[];
+  progress: {
+    issued: number;
+    gross: number;
+    invoiced: number;
+    paid: number;
+    missing: number;
+    settled: boolean;
+    pending_invoice: number;
+    pending_payment: number;
+    can_close: boolean;
+  };
 }

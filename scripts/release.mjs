@@ -1,0 +1,518 @@
+// Build and verify only. No cloud writes, installations or database connections.
+import { createHash, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  lstatSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createReadStream } from 'node:fs';
+import { get } from 'node:https';
+import { buffer } from 'node:stream/consumers';
+import assert from 'node:assert/strict';
+import { manifest } from './manifest.mjs';
+
+const api = 'https://contractor-erp-api-835510744986.us-east4.run.app/api/v1';
+const web = 'https://contractor-erp.guerranicolas7.workers.dev';
+const registry = 'us-east4-docker.pkg.dev/contractor-erp-517818/erp-docker/contractor-erp-api';
+const [action, ...args] = process.argv.slice(2);
+const frontendOnly = args.includes('--frontend-only');
+const argument = args.find((a) => a !== '--frontend-only');
+const password = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+delete process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+delete process.env.TAURI_SIGNING_PRIVATE_KEY;
+const read = (file) => readFileSync(file, 'utf8');
+const json = (file) => JSON.parse(read(file));
+const save = (file, data) =>
+  writeFileSync(file, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+const { version, productName, identifier } = json('src-tauri/tauri.conf.json');
+const dist = 'dist-' + version;
+const target = resolve('src-tauri/target/erp-' + version, 'release');
+const filename = 'contractor-erp-' + version + '-x64.exe';
+const previousName = 'contractor-erp-0.2.0-x64.exe';
+const previousHash = '0a008932b5f798aed9924e5aaddaeefdf1d6efc254780c275e460eecf6324b65';
+const publicKey = join(homedir(), '.tauri/contractor-erp.key.pub');
+const download = web + '/updates/' + filename;
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+async function hash(file) {
+  const h = createHash('sha256');
+  for await (const chunk of createReadStream(file)) h.update(chunk);
+  return h.digest('hex');
+}
+function run(cmd, args, options = {}) {
+  const result = spawnSync(cmd, args, { stdio: 'inherit', windowsHide: true, ...options });
+  if (result.status !== 0) throw Error('Falló ' + basename(cmd) + '. No publicar.');
+  return result.stdout?.toString().trim();
+}
+function files(root) {
+  return readdirSync(root, { recursive: true })
+    .filter((name) => {
+      const path = join(root, name);
+      assert.ok(!lstatSync(path).isSymbolicLink());
+      return statSync(path).isFile();
+    })
+    .map((name) => name.replaceAll('\\', '/'))
+    .sort();
+}
+
+function sign(rehearsal, out) {
+  const bundle = join(target, 'bundle/nsis');
+  const setup = join(bundle, productName + '_' + version + '_x64-setup.exe');
+  const temp = rehearsal ? mkdtempSync(join(tmpdir(), 'erp-rehearsal-')) : null;
+  const key = join(temp ?? join(homedir(), '.tauri'), 'contractor-erp.key');
+  const previous = new Map();
+  if (temp) {
+    for (const file of [setup, setup + '.sig', join(bundle, 'latest.json')])
+      previous.set(file, existsSync(file) ? readFileSync(file) : null);
+  }
+  try {
+    if (temp) {
+      run(
+        process.execPath,
+        ['node_modules/@tauri-apps/cli/tauri.js', 'signer', 'generate', '--ci', '-w', key],
+        {
+          stdio: 'ignore',
+          env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '' },
+        },
+      );
+    } else if (!password) throw Error('Use Prepare-Release.ps1');
+    run(process.execPath, ['scripts/desktop.mjs', '--signed'], {
+      env: {
+        ...process.env,
+        CARGO_ENCODED_RUSTFLAGS: '--remap-path-prefix=' + homedir() + '=user',
+        VITE_API_URL: api,
+        ERP_UPDATE_URL: web + '/updates/latest.json',
+        ERP_UPDATE_PACKAGE_URL: download,
+        ERP_UPDATE_PUBLIC_KEY: key + '.pub',
+        TAURI_SIGNING_PRIVATE_KEY: key,
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: temp ? '' : password,
+      },
+    });
+    const pub = read(key + '.pub').trim();
+    const bytes = readFileSync(setup);
+    const signature = read(setup + '.sig').trim();
+    const candidate = manifest(bytes, signature, pub, version, download);
+    assert.deepEqual(json(join(bundle, 'latest.json')), candidate);
+    const altered = Buffer.from(bytes);
+    altered[Math.floor(bytes.length / 2)] ^= 1;
+    assert.throws(() => manifest(altered, signature, pub, version, download), /Firma inválida/);
+    console.log('Firma válida. Se rechazó el instalador con un byte alterado.');
+    const binary = readFileSync(join(target, 'app.exe'));
+    for (const text of [pub, web + '/updates/latest.json', new URL(api).origin])
+      assert.ok(binary.includes(text), 'Falta configuración de producción en app.exe');
+    assert.ok(!binary.includes(homedir() + '\\.cargo'), 'Se detectó una ruta local de Cargo');
+    const secret = read(key).trim();
+    for (const data of [binary, bytes])
+      for (const unsafe of [
+        secret,
+        'http://localhost:5173',
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        '.env.production.local',
+      ])
+        assert.ok(!data.includes(unsafe), 'Revisar contenido de escritorio');
+    writeFileSync(join(out, 'site/updates', filename), bytes, { flag: 'wx' });
+    writeFileSync(join(out, filename + '.sig'), signature + '\n', { flag: 'wx' });
+    writeFileSync(join(out, 'updater.pub'), pub + '\n', { flag: 'wx' });
+    save(join(out, 'latest.json'), candidate);
+  } finally {
+    if (temp) {
+      for (const file of [key, key + '.pub']) if (existsSync(file)) unlinkSync(file);
+      rmdirSync(temp);
+      for (const [file, body] of previous) {
+        if (body) writeFileSync(file, body);
+        else if (existsSync(file)) unlinkSync(file);
+      }
+    }
+  }
+}
+
+function checkAssets(root) {
+  assert.deepEqual(files('public'), ['favicon.svg', 'icons.svg']);
+  const list = files(root);
+  for (const required of ['_headers', 'index.html', 'favicon.svg', 'icons.svg'])
+    assert.ok(list.includes(required));
+  let hasApi = false;
+  for (const name of list) {
+    assert.match(
+      name,
+      /^(?:index\.html|_headers|(?:favicon|icons)\.svg|assets\/[\w.-]+-[\w-]{8}\.(?:m?js|css|woff2))$/,
+    );
+    const bytes = readFileSync(join(root, name));
+    assert.ok(
+      !/(?:^|[./_-])(?:test|spec|fixture|backup|dump|credentials|screenshot|captura|informe|reporte)(?:[./_-]|$)/i.test(
+        name,
+      ),
+    );
+    assert.ok(!bytes.includes('SQLite format 3') && !bytes.includes('PGDMP'));
+    assert.ok(bytes.length <= 25 * 1024 * 1024);
+    assert.ok(
+      !/(?:https?:\/\/(?:localhost|127\.0\.0\.1):(?:3000|5173)|BEGIN [A-Z ]*PRIVATE KEY|B2_APPLICATION_KEY|DB_PASSWORD|TAURI_SIGNING_PRIVATE_KEY|\.env\.production\.local|%PDF-\d\.\d\r?\n)/i.test(
+        bytes.toString('latin1'),
+      ),
+      'Revisar activos web',
+    );
+    if (name.endsWith('.js') && bytes.includes(api)) hasApi = true;
+  }
+  assert.ok(hasApi && read(join(root, '_headers')).includes(new URL(api).origin));
+  return list;
+}
+
+async function checkPrevious(previous) {
+  assert.ok(previous, 'Indique la carpeta site/updates publicada de 0.2.0.');
+  const prior = resolve(previous, '../..');
+  const old = json(join(prior, 'release.json'));
+  assert.equal(old.version, '0.2.0');
+  assert.equal(old.rehearsal, false);
+  const sums = json(join(prior, 'sha256.json'));
+  for (const file of ['release.json', 'updater.pub', 'latest.json', 'site/updates/' + previousName])
+    assert.equal(await hash(join(prior, file)), sums[file], file);
+  assert.equal(await hash(join(previous, previousName)), previousHash);
+  const pub = read(publicKey).trim();
+  assert.ok(
+    read(join(prior, 'updater.pub')).trim() === pub,
+    'Clave pública distinta de la publicada.',
+  );
+  const signature = read(join(prior, previousName + '.sig'));
+  const signed = manifest(
+    readFileSync(join(previous, previousName)),
+    signature,
+    pub,
+    '0.2.0',
+    web + '/updates/' + previousName,
+  );
+  assert.deepEqual(json(join(prior, 'latest.json')), signed);
+  const active = existsSync(join(previous, 'latest.json'));
+  assert.deepEqual(files(previous), active ? [previousName, 'latest.json'] : [previousName]);
+  if (active) assert.deepEqual(json(join(previous, 'latest.json')), signed);
+  console.log(
+    '0.2.0 verificada mediante SHA-256, firma permanente y URL del instalador. Manifiesto en site:',
+    active,
+  );
+}
+
+function stageSite(out, previous, root = dist) {
+  const site = join(out, 'site');
+  const updates = join(site, 'updates');
+  const list = checkAssets(root);
+  mkdirSync(join(site, 'assets'), { recursive: true });
+  for (const name of list) copyFileSync(join(root, name), join(site, name));
+  copyFileSync(join(previous, previousName), join(updates, previousName));
+  assert.equal(sha(readFileSync(join(updates, previousName))), previousHash);
+  // Preserve the public state. A private manifest in the previous release is never staged.
+  const old = join(previous, 'latest.json');
+  if (existsSync(old)) {
+    copyFileSync(old, join(out, 'previous.json'));
+    copyFileSync(old, join(updates, 'latest.json'));
+  }
+  save(join(out, 'wrangler.json'), {
+    name: 'contractor-erp',
+    compatibility_date: '2026-01-01',
+    workers_dev: true,
+    assets: { directory: './site', not_found_handling: 'single-page-application' },
+  });
+  return list.reduce((sum, name) => sum + statSync(join(root, name)).size, 0);
+}
+
+function versions() {
+  assert.equal(identifier, 'com.contractorerp.desktop');
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  for (const file of [
+    'package.json',
+    'package-lock.json',
+    ...(frontendOnly
+      ? []
+      : ['../contractor-erp-api/package.json', '../contractor-erp-api/package-lock.json']),
+  ])
+    assert.equal(json(file).version, version);
+  assert.ok(read('src-tauri/Cargo.toml').includes('version = "' + version + '"'));
+  assert.equal(version, '0.2.1');
+  const tauri = json('src-tauri/tauri.conf.json');
+  assert.ok(!tauri.bundle.resources && !tauri.bundle.externalBin);
+  assert.equal(tauri.plugins.updater.requireSignedVersion, true);
+}
+
+// Runs inside the runtime image without network, a DB connection or an application process.
+function checkRuntime(expected, modules) {
+  const fs = require('node:fs');
+  const assert = require('node:assert/strict');
+  const crypto = require('node:crypto');
+  assert.deepEqual(fs.readdirSync('.').sort(), [
+    'dist',
+    'node_modules',
+    'package-lock.json',
+    'package.json',
+    'static',
+  ]);
+  for (const [name, digest] of Object.entries(expected)) {
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(name)).digest('hex'), digest);
+  }
+  const code = fs.readdirSync('dist', { recursive: true }).filter((n) => {
+    const item = fs.lstatSync('dist/' + n);
+    assert.ok(item.isFile() || item.isDirectory());
+    return item.isFile();
+  });
+  assert.deepEqual(code.sort(), modules.sort());
+  for (const name of code) {
+    assert.match(name, /^[\w/-]+(?:\.[\w-]+)*\.js$/);
+    const js = fs.readFileSync('dist/' + name, 'utf8');
+    assert.ok(
+      !/BEGIN [A-Z ]*PRIVATE KEY|postgres(?:ql)?:\/\/[^/\s:]+:[^/\s@]+@|SQLite format 3|%PDF-\d\.\d\r?\n/i.test(
+        js,
+      ),
+    );
+    assert.ok(
+      !/(?:^|[./_-])(?:tests?|spec|fixtures?|__tests__|secrets|backups?|capturas?|local|credentials)(?:[./_-]|$)/i.test(
+        name,
+      ),
+    );
+  }
+  const migrations = code.filter((n) => n.startsWith('database/migrations/'));
+  assert.equal(migrations.length, 7);
+  assert.ok(migrations.includes('database/migrations/1797360000000-PaymentPlans.js'));
+  assert.ok(migrations.includes('database/migrations/1797350000000-FolioWorkflow.js'));
+  for (const path of ['main.js', 'database/run-migrations.js', 'database/release-schema.js'])
+    assert.ok(code.includes(path));
+  const db = require('./dist/database/release-schema');
+  assert.equal(db.current.length, 7);
+  assert.equal(db.current.at(-1), 'PaymentPlans1797360000000');
+  assert.ok(
+    fs
+      .readdirSync('static', { recursive: true })
+      .every((n) => fs.lstatSync('static/' + n).isDirectory()),
+  );
+  assert.ok(
+    !fs
+      .readdirSync('node_modules', { recursive: true })
+      .some((n) => /(?:^|\/)\.env(?:\.|$)|\.(?:db|sqlite3?|pdf|key|pem|pfx|dump|backup)$/i.test(n)),
+  );
+  console.log('Contenido de API aprobado. Siete migraciones y almacenamiento vacío.');
+}
+
+function verifyImage(image, mountLocalBuild = false) {
+  const [info] = JSON.parse(run('docker', ['image', 'inspect', image], { stdio: 'pipe' }));
+  assert.equal(info.Config.User, 'node');
+  assert.equal(info.Architecture, 'amd64');
+  assert.ok(!info.Config.Env.some((pair) => /SECRET|PASSWORD|B2_|DB_|TOKEN|CREDENTIAL/.test(pair)));
+  const backend = resolve('../contractor-erp-api');
+  const expected = Object.fromEntries(
+    ['package.json', 'package-lock.json'].map((f) => [f, sha(readFileSync(join(backend, f)))]),
+  );
+  const modules = files(join(backend, 'src'))
+    .filter((f) => f.endsWith('.ts') && !/(?:spec|\.test|\.d)\.ts$/.test(f))
+    .map((f) => f.slice(0, -3) + '.js');
+  const mount = mountLocalBuild
+    ? ['--mount', 'type=bind,source=' + join(backend, 'dist') + ',target=/app/dist,readonly']
+    : [];
+  run('docker', [
+    'run',
+    '--pull=never',
+    '--rm',
+    '--read-only',
+    '--network',
+    'none',
+    ...mount,
+    '--entrypoint',
+    'node',
+    image,
+    '-e',
+    '(' +
+      checkRuntime.toString() +
+      ')(' +
+      JSON.stringify(expected) +
+      ',' +
+      JSON.stringify(modules) +
+      ')',
+  ]);
+  return info;
+}
+
+async function preflight() {
+  versions();
+  await checkPrevious(argument);
+  const parent = resolve('preparacion-021.local');
+  mkdirSync(parent, { recursive: true });
+  const out = mkdtempSync(join(parent, 'web-'));
+  const root = join(out, 'dist');
+  run(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {
+    env: { ...process.env, VITE_API_URL: api, ERP_BUILD_DIR: root },
+  });
+  mkdirSync(join(out, 'site/updates'), { recursive: true });
+  stageSite(out, argument, root);
+  if (args[1]) {
+    assert.match(args[1], /^contractor-erp-api-rehearsal:0\.2\.1-[\w-]+$/);
+    verifyImage(args[1], true);
+    console.log(
+      'Se comprobó dist local con dependencias de la imagen local. No es una imagen publicable.',
+    );
+  }
+  console.log('Verificación local sin firma ni publicación.', out);
+}
+
+async function build(rehearsal) {
+  versions();
+  await checkPrevious(argument);
+  const tag =
+    version +
+    '-' +
+    new Date().toISOString().replace(/\D/g, '').slice(0, 14) +
+    '-' +
+    randomUUID().slice(0, 8);
+  const out = resolve('release.local', (rehearsal ? 'ENSAYO-' : '') + tag);
+  const image = (rehearsal ? 'contractor-erp-api-rehearsal' : registry) + ':' + tag;
+  mkdirSync(join(out, 'site/updates'), { recursive: true });
+  console.log(out);
+  sign(rehearsal, out);
+  const webBytes = stageSite(out, argument);
+  let apiBuild = {};
+  if (!frontendOnly) {
+    run('docker', ['build', '--platform', 'linux/amd64', '-t', image, '../contractor-erp-api']);
+    const info = verifyImage(image);
+    run('docker', ['image', 'save', '-o', join(out, 'api.tar'), image]);
+    apiBuild = { image, id: info.Id, imageBytes: info.Size };
+  }
+  const report = {
+    rehearsal,
+    version,
+    frontendOnly,
+    ...apiBuild,
+    webBytes,
+    installerBytes: statSync(join(out, 'site/updates', filename)).size,
+  };
+  save(join(out, 'release.json'), report);
+  const sums = {};
+  for (const file of files(out)) sums[file] = await hash(join(out, file));
+  save(join(out, 'sha256.json'), sums);
+  console.log(report);
+  console.log(rehearsal ? 'ENSAYO. No distribuir ni publicar.' : 'Listo para revisión privada.');
+}
+
+async function validate(out, phase) {
+  const sums = json(join(out, 'sha256.json'));
+  for (const [name, expected] of Object.entries(sums)) {
+    if (name === 'site/updates/latest.json' && phase === 'live') continue;
+    assert.equal(await hash(join(out, name)), expected, name);
+  }
+  const site = join(out, 'site');
+  const listed = Object.keys(sums)
+    .filter((p) => p.startsWith('site/'))
+    .map((p) => p.slice(5));
+  if (phase === 'live' && !listed.includes('updates/latest.json'))
+    listed.push('updates/latest.json');
+  assert.deepEqual(files(site), listed.sort(), 'Activos adicionales o ausentes');
+  const meta = json(join(out, 'release.json'));
+  assert.equal(meta.version, version);
+  assert.equal(await hash(join(site, 'updates', previousName)), previousHash);
+  assert.equal(sums['site/updates/' + previousName], previousHash);
+  const wrangler = json(join(out, 'wrangler.json'));
+  assert.equal(wrangler.assets.directory, './site');
+  assert.equal(wrangler.name, 'contractor-erp');
+  assert.ok(!wrangler.main);
+  if (phase !== 'live' && existsSync(join(site, 'updates/latest.json'))) {
+    const previous = json(join(site, 'updates/latest.json'));
+    assert.equal(previous.version, '0.2.0');
+    assert.deepEqual(
+      previous,
+      manifest(
+        readFileSync(join(site, 'updates', previousName)),
+        previous.platforms['windows-x86_64'].signature,
+        read(publicKey),
+        '0.2.0',
+        web + '/updates/' + previousName,
+      ),
+    );
+  }
+  const body = readFileSync(join(site, 'updates', filename));
+  const data = manifest(
+    body,
+    read(join(out, filename + '.sig')),
+    read(join(out, 'updater.pub')),
+    version,
+    download,
+  );
+  assert.deepEqual(json(join(out, 'latest.json')), data);
+  if (!meta.frontendOnly) {
+    const id = run('docker', ['image', 'inspect', meta.image, '--format', '{{.Id}}'], {
+      stdio: 'pipe',
+    });
+    assert.equal(meta.id, id);
+  } else assert.ok(!meta.image && !sums['api.tar']);
+  if (phase === 'check' && meta.rehearsal) {
+    console.log('Integridad del ensayo correcta. No publicar.');
+    return;
+  }
+  assert.ok(
+    !meta.rehearsal && (meta.frontendOnly || meta.image.startsWith(registry + ':' + version + '-')),
+    'No publicar ensayos',
+  );
+  assert.equal(
+    read(join(out, 'updater.pub')).trim(),
+    read(join(homedir(), '.tauri/contractor-erp.key.pub')).trim(),
+  );
+  if (phase === 'check') {
+    if (!meta.frontendOnly) verifyImage(meta.image);
+    console.log('Paquete 0.2.1 comprobado. El manifiesto nuevo sigue privado.');
+    return;
+  }
+  if (phase === 'live')
+    assert.equal(await hash(join(site, 'updates/latest.json')), sums['latest.json']);
+  const request = (url, options = {}) =>
+    fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30000), ...options });
+  for (const origin of [web, 'https://tauri.localhost']) {
+    const res = await request(api + '/reports/notifications', { headers: { Origin: origin } });
+    assert.equal(res.status, 401, 'Se requiere API compatible y protegida');
+    assert.equal(res.headers.get('access-control-allow-origin'), origin, 'CORS');
+  }
+  for (const route of ['/', '/folios', '/gastos']) {
+    // fetch replaces Sec-Fetch-Mode with cors. SPA routing requires a navigation.
+    const res = await new Promise((resolveResponse, reject) => {
+      get(
+        web + route,
+        {
+          headers: { Accept: 'text/html', 'Sec-Fetch-Mode': 'navigate' },
+          signal: AbortSignal.timeout(30000),
+        },
+        resolveResponse,
+      ).on('error', reject);
+    });
+    assert.equal(res.statusCode, 200);
+    assert.ok(res.headers['content-security-policy']?.includes(new URL(api).origin), 'Revisar CSP');
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(sha(await buffer(res)), sums['site/index.html'], 'SPA');
+  }
+  for (const name of listed.filter(
+    (n) =>
+      n.startsWith('updates/') || n.endsWith('.js') || n.endsWith('.mjs') || n.endsWith('.css'),
+  )) {
+    if (name === 'updates/latest.json' && phase !== 'live') continue;
+    const res = await request(web + '/' + name);
+    assert.equal(res.status, 200, name);
+    if (name === 'updates/latest.json') {
+      assert.match(res.headers.get('content-type') || '', /application\/json/i);
+      assert.match(res.headers.get('cache-control') || '', /no-store/i);
+      assert.deepEqual(await res.json(), data);
+    } else assert.equal(sha(Buffer.from(await res.arrayBuffer())), sums['site/' + name], name);
+  }
+  if (phase === 'enable-manifest') {
+    copyFileSync(join(out, 'latest.json'), join(site, 'updates/latest.json'));
+    console.log('Manifiesto habilitado solo en la carpeta local. Falta la segunda publicación.');
+  }
+}
+
+if (action === 'previous') await checkPrevious(argument);
+else if (action === 'check-assets') checkAssets(argument ?? dist);
+else if (action === 'preflight') await preflight();
+else if (['check', 'published', 'enable-manifest', 'live'].includes(action))
+  await validate(resolve(argument), action);
+else if (action === 'prepare' || action === 'rehearsal') await build(action === 'rehearsal');
+else throw Error('Acción desconocida');

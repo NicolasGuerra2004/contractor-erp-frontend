@@ -35,7 +35,16 @@ export async function getProjectReport(id: string, signal: AbortSignal) {
 // Las claves definen tanto el tipo como los campos obligatorios del reporte.
 // Un importe ausente no equivale a un importe de cero pesos.
 const fields = {
-  projects: ['PENDING', 'COMPLETED', 'CANCELLED'],
+  budgets: [
+    'registered_count',
+    'registered_net',
+    'pending_net',
+    'unbilled_count',
+    'remaining_count',
+    'remaining_total',
+  ],
+  outstanding: ['count', 'amount', 'overdue_count', 'today_count'],
+  projects: ['PENDING', 'COMPLETED', 'PAID', 'CANCELLED'],
   billing: ['issued_net', 'issued_total', 'paid_net', 'paid_total'],
   purchases: [
     'documents_count',
@@ -126,7 +135,7 @@ export interface CollectionItem extends Pick<
   | 'total_amount'
 > {
   invoice_id: string;
-  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title'>;
+  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'payment_modality'>;
   client: Pick<Client, 'id' | 'rut' | 'name' | 'email'>;
   is_overdue: boolean;
   days_overdue: number;

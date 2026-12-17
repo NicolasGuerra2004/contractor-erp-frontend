@@ -1,6 +1,9 @@
 import type { Project } from './project.types';
 
-export type ProjectRef = Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'payment_modality'>;
+export type ProjectRef = Pick<
+  Project,
+  'id' | 'version' | 'sheet' | 'title' | 'payment_modality' | 'payment_plan'
+>;
 
 export interface Amounts {
   net_amount: number;
@@ -57,6 +60,8 @@ export interface InvoiceInput extends Amounts {
   project_id: string;
   sii_number?: number | null;
   purchase_order_number?: string | null;
+  payment_method?: string | null;
+  reference_text?: string | null;
   installment_number: number;
   issue_date: string;
   due_date?: string;

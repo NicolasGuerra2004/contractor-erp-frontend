@@ -3,23 +3,30 @@ import {
   type Debt,
   type DebtInput,
   type ServiceType,
+  type Recurrence,
 } from '../../types/debt.types.ts';
 import { civilDate, integer } from '../../utils/values.ts';
 import { changedFields } from '../finance/forms.ts';
 
 export const types = Object.keys(serviceNames) as ServiceType[];
 export type DebtAction =
-  { kind: 'new'; period: string } | { kind: 'copy' | 'edit' | 'pay' | 'delete'; debt: Debt };
+  | { kind: 'new'; period: string }
+  | { kind: 'copy'; debt: Debt; period?: string }
+  | { kind: 'edit' | 'pay' | 'delete'; debt: Debt };
 export type OpenDebt = (action: DebtAction) => void;
 
 export function draftFor(action: DebtAction) {
   const debt = action.kind === 'new' ? undefined : action.debt;
   const edit = action.kind === 'edit' ? action.debt : undefined;
   return {
+    recurrence: debt?.recurrence ?? 'MONTHLY',
     service_type: debt?.service_type ?? ('' as const),
     provider: debt?.provider ?? '',
     account_number: debt?.account_number ?? '',
-    period: action.kind === 'new' ? action.period : (edit?.period ?? ''),
+    period:
+      action.kind === 'new' || action.kind === 'copy'
+        ? (action.period ?? '')
+        : (edit?.period ?? ''),
     due_date: edit?.due_date ?? '',
     amount: edit ? String(edit.amount) : '',
     description: edit?.description ?? '',
@@ -37,7 +44,7 @@ export function debtError(d: DebtDraft) {
   if (!d.service_type) return 'Selecciona el tipo de servicio.';
   if (d.provider.trim().length > 100 || d.account_number.trim().length > 50)
     return 'Usa hasta 100 caracteres para el proveedor y 50 para la cuenta.';
-  if (!validPeriod(d.period)) return 'Selecciona el mes y año de la obligación.';
+  if (!validPeriod(d.period)) return 'Selecciona el mes y año de la cuenta.';
   if (!civilDate(d.due_date)) return 'Indica la fecha de vencimiento.';
   if (!integer(d.amount) || Number(d.amount) < 1)
     return 'Ingresa el monto en pesos enteros entre $1 y $2.147.483.647.';
@@ -51,6 +58,7 @@ export function paymentFields(paid: boolean, date: string) {
 export function debtInput(d: DebtDraft): DebtInput {
   if (!d.service_type) throw new Error('Servicio sin seleccionar');
   return {
+    recurrence: d.recurrence,
     service_type: d.service_type,
     provider: supplyText(d.provider),
     account_number: supplyText(d.account_number),
@@ -64,7 +72,10 @@ export function debtInput(d: DebtDraft): DebtInput {
 }
 
 export function debtPatch(debt: Debt, inputs: DebtInput) {
-  const patch = changedFields<DebtInput>(debt, inputs);
+  const patch = changedFields<DebtInput>(
+    { ...debt, recurrence: debt.recurrence ?? 'MONTHLY' },
+    inputs,
+  );
   if ('is_paid' in patch || 'paid_at' in patch) {
     patch.is_paid = inputs.is_paid;
     if (!inputs.is_paid) delete patch.paid_at;
@@ -123,41 +134,52 @@ export const orders = {
   low: 'Menor monto',
 };
 export type Filters = {
+  recurrence: Recurrence | '';
   type: ServiceType | '';
   search: string;
   status: 'Todas' | 'Pendientes' | 'Vencidas' | 'Pagadas';
   order: keyof typeof orders;
 };
-export const defaults: Filters = { type: '', search: '', status: 'Todas', order: 'due' };
+export const defaults: Filters = {
+  recurrence: '',
+  type: '',
+  search: '',
+  status: 'Todas',
+  order: 'due',
+};
+
+export function byStatus(rows: Debt[], status: Filters['status'], today: string) {
+  switch (status) {
+    case 'Pagadas':
+      return rows.filter((d) => d.is_paid);
+    case 'Pendientes':
+      return rows.filter((d) => !d.is_paid);
+    case 'Vencidas':
+      return rows.filter((d) => statusOf(d, today) === 'Vencido');
+    default:
+      return rows;
+  }
+}
 
 export function filterDebts(rows: Debt[], filters: Filters, today: string) {
-  return rows
-    .filter((d) => {
-      if (!matches(d, filters.search, filters.type)) return false;
-      switch (filters.status) {
-        case 'Pagadas':
-          return d.is_paid;
-        case 'Pendientes':
-          return !d.is_paid;
-        case 'Vencidas':
-          return statusOf(d, today) === 'Vencido';
-        default:
-          return true;
-      }
-    })
-    .sort((a, b) => {
-      const due = a.due_date.localeCompare(b.due_date);
-      switch (filters.order) {
-        case 'latest':
-          return -due;
-        case 'high':
-          return b.amount - a.amount || due;
-        case 'low':
-          return a.amount - b.amount || due;
-        default:
-          return due;
-      }
-    });
+  const matchesFilters = rows.filter(
+    (d) =>
+      (!filters.recurrence || filters.recurrence === d.recurrence) &&
+      matches(d, filters.search, filters.type),
+  );
+  return byStatus(matchesFilters, filters.status, today).sort((a, b) => {
+    const due = a.due_date.localeCompare(b.due_date);
+    switch (filters.order) {
+      case 'latest':
+        return -due;
+      case 'high':
+        return b.amount - a.amount || due;
+      case 'low':
+        return a.amount - b.amount || due;
+      default:
+        return due;
+    }
+  });
 }
 
 function supplyText(value: string | null) {
@@ -175,6 +197,7 @@ export function serviceKey(d: Debt) {
 export function groupServices(rows: Debt[]) {
   const history = new Map<string, Debt[]>();
   for (const d of rows) {
+    if (d.recurrence === 'ONE_TIME') continue;
     const key = serviceKey(d);
     const entries = history.get(key) ?? [];
     entries.push(d);
@@ -195,3 +218,13 @@ export function groupServices(rows: Debt[]) {
   );
 }
 export type ServiceGroup = ReturnType<typeof groupServices>[number];
+
+export function missingMonthly(groups: ServiceGroup[], period: string) {
+  const [year, month] = period.split('-').map(Number);
+  const previous = month === 1 ? year - 1 + '-12' : year + '-' + String(month - 1).padStart(2, '0');
+  return groups.flatMap(({ entries }) => {
+    if (entries.some((d) => d.period === period)) return [];
+    const last = entries.find((d) => d.period === previous);
+    return last ? [last] : [];
+  });
+}

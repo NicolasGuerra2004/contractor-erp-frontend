@@ -122,6 +122,7 @@ test('OTRO conserva todas las obligaciones aunque coincidan el servicio y el per
 test('la referencia no copia fechas, monto, estado, observaciones ni archivo', () => {
   const draft = draftFor({ kind: 'copy', debt: paid });
   assert.deepEqual(draft, {
+    recurrence: 'MONTHLY',
     service_type: 'INTERNET',
     provider: 'Internet Sur',
     account_number: '0007',

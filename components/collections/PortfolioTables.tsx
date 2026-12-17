@@ -1,10 +1,11 @@
+import { santiagoToday } from '../../utils/values';
 import { ArrowUpRight, Eye, MailPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { CollectionItem } from '../../api/reports';
 import { formatRut } from '../clients/rut';
 import { money, dueDate, quantity } from '../dashboard/format';
 import { Contact, type Open } from './FollowUp';
-import type { ClientBalance } from './portfolio';
+import { paymentName, type ClientBalance } from './portfolio';
 
 function Amount({
   label,
@@ -84,7 +85,7 @@ export function InvoiceTable({ items, open }: { items: CollectionItem[]; open: O
               <p className="text-caption text-muted">
                 {item.purchase_order_number ? 'Orden ' + item.purchase_order_number : 'Sin OC'}
               </p>
-              <span className="text-caption text-muted">Cuota {item.installment_number}</span>
+              <span className="text-caption text-muted">{paymentName(item)}</span>
             </td>
             <td data-label="Emisión / vence" className="font-mono text-caption">
               <p className="text-muted">{dueDate(item.issue_date)}</p>
@@ -108,7 +109,7 @@ export function InvoiceTable({ items, open }: { items: CollectionItem[]; open: O
                 </span>
               ) : (
                 <span className="inline-block rounded bg-soft px-2 py-1 text-caption font-semibold text-primary">
-                  Dentro del plazo
+                  {item.due_date.slice(0, 10) === santiagoToday() ? 'Vence hoy' : 'En plazo'}
                 </span>
               )}
             </td>
@@ -116,8 +117,8 @@ export function InvoiceTable({ items, open }: { items: CollectionItem[]; open: O
               <div className="flex items-center justify-end gap-1 max-xl:flex-wrap max-xl:justify-between">
                 <button
                   className="icon-btn text-primary xl:size-7 max-xl:flex max-xl:w-auto max-xl:gap-1"
-                  title="Ver detalle"
-                  aria-label="Ver detalle"
+                  title="Ver factura y documento"
+                  aria-label="Ver factura y documento"
                   onClick={() => open('detail', item)}
                 >
                   <Eye size={16} />

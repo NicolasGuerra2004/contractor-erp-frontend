@@ -1,8 +1,17 @@
+import { Pesos } from '../ui/Pesos';
 import { Plus, Trash2 } from 'lucide-react';
 import { units, type Unit } from '../../types/project.types';
-import { money } from '../dashboard/format';
+import { money, quantity } from '../dashboard/format';
+import { useState } from 'react';
 import { Field } from '../ui/Field';
-import { breakdown, itemTotal, type ItemDraft, type ProjectDraft } from './budget';
+import {
+  equivalentPercent,
+  recalculate,
+  withVat,
+  itemTotal,
+  type ItemDraft,
+  type ProjectDraft,
+} from './budget';
 
 interface Props {
   draft: ProjectDraft;
@@ -11,16 +20,49 @@ interface Props {
 
 export function BudgetEditor({ draft, change }: Props) {
   const rows = draft.details;
-  const sum = breakdown(draft);
-  const subtotal = rows.reduce((result, row) => result + (itemTotal(row) ?? 0), 0);
-  const complete = rows.every((row) => itemTotal(row) != null);
-
-  function add() {
-    const item_number = Math.max(0, ...rows.map((row) => row.item_number)) + 1;
+  const [previousPercent, remember] = useState(draft.percent ?? '20');
+  const net = Number(draft.total_net);
+  const source = draft.source;
+  const sourceAmounts = source
+    ? [source.total_cost, source.general_expenses, source.utilities, source.total_net]
+    : [];
+  const extra = Number(draft.general_expenses) + Number(draft.utilities);
+  const percentage = draft.percent !== null;
+  const equivalent = equivalentPercent(draft);
+  const validAmount =
+    draft.general_expenses !== '' && draft.utilities !== '' && Number.isFinite(extra);
+  function switchMode(rate: boolean) {
+    if (rate === percentage) return;
+    if (!rate) {
+      remember(draft.percent || '20');
+      return change({
+        percent: null,
+        general_expenses: draft.general_expenses || '0',
+        utilities: draft.utilities || '0',
+      });
+    }
+    const percent = equivalent ?? previousPercent;
+    const next = recalculate({ ...draft, percent });
+    if (
+      validAmount &&
+      Number(next.total_net) !== Number(draft.total_net) &&
+      !window.confirm(
+        'Con dos decimales, el nuevo neto será ' +
+          money(Number(next.total_net)) +
+          '. ¿Cambiar a porcentaje?',
+      )
+    )
+      return;
+    change({ percent });
+  }
+  function add(heading = false) {
+    const item_number = String(
+      Math.max(0, ...rows.map((row) => Number.parseInt(String(row.item_number), 10) || 0)) + 1,
+    );
     change({
       details: [
         ...rows,
-        { item_number, description: '', quantity: '1', unit_price: '', unit: 'GL' },
+        { item_number, heading, description: '', quantity: '1', unit_price: '', unit: 'GL' },
       ],
     });
   }
@@ -36,66 +78,112 @@ export function BudgetEditor({ draft, change }: Props) {
 
   return (
     <>
-      <div className="grid gap-3 lg:grid-cols-12">
-        <section className="card space-y-3 lg:col-span-7">
-          <h2 className="section-title">Desglose presupuestado</h2>
-          <div className="grid items-end gap-2 sm:grid-cols-3">
-            <Field
-              label="Costo (CLP)"
-              inputMode="numeric"
-              value={draft.total_cost}
-              onChange={(e) => change({ total_cost: e.target.value })}
-              placeholder="0"
-            />
-            <Field
-              label="Gastos generales (CLP)"
-              inputMode="numeric"
-              value={draft.general_expenses}
-              onChange={(e) => change({ general_expenses: e.target.value })}
-              placeholder="0"
-            />
-            <Field
-              label="Utilidad (CLP)"
-              inputMode="numeric"
-              value={draft.utilities}
-              onChange={(e) => change({ utilities: e.target.value })}
-              placeholder="0"
-            />
+      <section className="card space-y-3">
+        <h2 className="section-title">Gastos generales y utilidades</h2>
+        <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div role="group" aria-label="Método de cálculo" className="segmented">
+            <button type="button" aria-pressed={percentage} onClick={() => switchMode(true)}>
+              Porcentaje (%)
+            </button>
+            <button type="button" aria-pressed={!percentage} onClick={() => switchMode(false)}>
+              Monto fijo ($)
+            </button>
           </div>
-          <p className="text-xs text-muted">
-            Para un presupuesto simplificado puedes dejar el desglose en blanco e ingresar solo el
-            neto.
-          </p>
-        </section>
-        <section className="space-y-2 rounded-lg bg-sidebar p-3 lg:col-span-5">
-          <Field
-            label="Total neto (CLP)"
-            required
-            inputMode="numeric"
-            className="font-mono text-base font-semibold"
-            value={draft.total_net}
-            onChange={(e) => change({ total_net: e.target.value })}
-          />
-          <div className="toolbar text-xs text-muted">
-            <span>
-              Suma del desglose{' '}
-              <strong className="font-mono">{sum === null ? '—' : money(sum)}</strong>
-            </span>
-            {sum !== null && sum > 0 && (
-              <button
-                className="text-link"
-                type="button"
-                onClick={() => change({ total_net: String(sum) })}
-              >
-                Usar suma
-              </button>
-            )}
-          </div>
-          {sum !== null && sum > 0 && sum !== Number(draft.total_net) && (
-            <p className="text-xs text-warning">El desglose y el total neto aún no coinciden.</p>
+          {percentage ? (
+            <>
+              <Field
+                label="Porcentaje del costo directo"
+                required
+                inputMode="decimal"
+                value={draft.percent ?? ''}
+                onChange={(e) => change({ percent: e.target.value })}
+              />
+              <div className="calculated">
+                Monto calculado <strong>{validAmount ? money(extra) : '—'}</strong>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="space-y-1 font-medium">
+                Monto combinado (CLP)
+                <Pesos
+                  label="Monto combinado (CLP)"
+                  value={
+                    draft.utilities === '0'
+                      ? draft.general_expenses
+                      : validAmount
+                        ? String(extra)
+                        : ''
+                  }
+                  change={(value) => {
+                    if (value === '0') remember('0');
+                    change({ general_expenses: value, utilities: '0' });
+                  }}
+                />
+              </label>
+              <div className="calculated">
+                {equivalent !== null ? (
+                  <>
+                    Equivale a <strong>{equivalent.replace('.', ',')} %</strong>
+                  </>
+                ) : Number(draft.total_cost) > 0 ? (
+                  'Revisa el monto para calcular el porcentaje.'
+                ) : (
+                  'Agrega un costo directo para calcular el porcentaje.'
+                )}
+              </div>
+            </>
           )}
-        </section>
-      </div>
+        </div>
+        {Number(draft.utilities) > 0 && (
+          <p className="text-xs text-muted">
+            Desglose conservado · Gastos generales {money(Number(draft.general_expenses))} ·
+            Utilidad {money(Number(draft.utilities))}. Al editar el importe se usará el monto
+            combinado.
+          </p>
+        )}
+        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-sidebar p-3 lg:grid-cols-5">
+          {[
+            'Costo directo',
+            'Gastos generales y utilidades',
+            'Total neto sin IVA',
+            'IVA 19%',
+            'Total con IVA',
+          ].map((label, i) => (
+            <div key={label}>
+              <dt className="text-xs text-muted">{label}</dt>
+              <dd className="font-mono font-semibold">
+                {!draft.total_net && i > 0
+                  ? '—'
+                  : money(
+                      [Number(draft.total_cost), extra, net, withVat(net) - net, withVat(net)][i],
+                    )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {source && (
+          <p className="notice">
+            PDF original ·{' '}
+            {['Costo directo', 'Gastos generales', 'Utilidades', 'Total neto']
+              .map(
+                (key, i) =>
+                  key +
+                  ' ' +
+                  (sourceAmounts[i] !== '' ? money(Number(sourceAmounts[i])) : 'pendiente'),
+              )
+              .join(' · ')}
+            {source.total_net &&
+              source.total_net !== draft.total_net &&
+              ' · Diferencia de neto ' +
+                money(Math.abs(Number(source.total_net) - net)) +
+                '. Revisa las partidas y el recargo.'}
+            {source.total_cost &&
+              source.total_cost !== draft.total_cost &&
+              ' · El costo directo difiere del PDF.'}
+          </p>
+        )}
+      </section>
       <section className="space-y-2">
         <div className="toolbar">
           <div>
@@ -104,7 +192,10 @@ export function BudgetEditor({ draft, change }: Props) {
               Costos estimados de la obra. Las compras se registran por separado.
             </p>
           </div>
-          <button className="btn btn-secondary" type="button" onClick={add}>
+          <button type="button" className="text-link" onClick={() => add(true)}>
+            Agregar encabezado
+          </button>
+          <button className="btn btn-secondary" data-add-item type="button" onClick={() => add()}>
             <Plus size={16} />
             Agregar partida
           </button>
@@ -129,63 +220,87 @@ export function BudgetEditor({ draft, change }: Props) {
               {rows.map((row, index) => {
                 const total = itemTotal(row);
                 return (
-                  <tr key={row.item_number}>
+                  <tr key={index}>
                     <td className="self-center px-2 font-mono font-semibold text-primary lg:w-12 lg:text-center">
                       <span className="lg:hidden">Ítem </span>
-                      {row.item_number}
+                      <input
+                        required
+                        className="field h-9 w-16"
+                        aria-label={'Ítem ' + (index + 1)}
+                        value={row.item_number}
+                        onChange={(e) => update(index, { item_number: e.target.value })}
+                      />
                     </td>
                     <td data-label="Descripción" className="col-span-2 p-1">
-                      <input
+                      <textarea
+                        rows={2}
+                        required
                         aria-label={`Descripción ${row.item_number}`}
-                        className="field h-8"
+                        className="field min-h-14 resize-y py-1 leading-snug"
                         value={row.description}
                         onChange={(e) => update(index, { description: e.target.value })}
                       />
                     </td>
-                    <td data-label="Unidad" className="p-1 lg:w-20">
-                      <select
-                        className="field h-8 px-1"
-                        aria-label={`Unidad ${row.item_number}`}
-                        value={row.unit}
-                        onChange={(e) => update(index, { unit: e.target.value as Unit })}
-                      >
-                        {units.map((u) => (
-                          <option key={u}>{u}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td data-label="Cantidad" className="p-1 lg:w-24">
-                      <input
-                        className="field h-8 text-right font-mono text-xs"
-                        inputMode="decimal"
-                        aria-label={`Cantidad ${row.item_number}`}
-                        value={row.quantity}
-                        onChange={(e) => update(index, { quantity: e.target.value })}
-                      />
-                    </td>
-                    <td data-label="Precio unitario" className="p-1 lg:w-32">
-                      <input
-                        className="field h-8 text-right font-mono text-xs"
-                        inputMode="numeric"
-                        aria-label={`Precio unitario ${row.item_number}`}
-                        value={row.unit_price}
-                        onChange={(e) => update(index, { unit_price: e.target.value })}
-                      />
-                    </td>
-                    <td
-                      data-label="Total (CLP)"
-                      className="px-2 text-right font-mono font-semibold max-lg:p-1 max-lg:leading-8 lg:w-32"
-                    >
-                      {total === null ? '—' : money(total)}
-                    </td>
+                    {row.heading ? (
+                      <td colSpan={4} className="text-muted">
+                        Encabezado
+                      </td>
+                    ) : (
+                      <>
+                        <td data-label="Unidad" className="p-1 lg:w-20">
+                          <select
+                            required
+                            className="field h-9 px-1"
+                            aria-label={`Unidad ${row.item_number}`}
+                            value={row.unit}
+                            onChange={(e) => update(index, { unit: e.target.value as Unit })}
+                          >
+                            <option value="" disabled>
+                              —
+                            </option>
+                            {units.map((u) => (
+                              <option key={u}>{u}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td data-label="Cantidad" className="p-1 lg:w-24">
+                          <input
+                            className="field h-8 text-right font-mono text-xs"
+                            required
+                            inputMode="decimal"
+                            pattern="[0-9]+([.,][0-9]{1,2})?"
+                            aria-label={`Cantidad ${row.item_number}`}
+                            value={row.quantity}
+                            onChange={(e) => update(index, { quantity: e.target.value })}
+                          />
+                        </td>
+                        <td data-label="Precio unitario" className="p-1 lg:w-32">
+                          <Pesos
+                            label={`Precio unitario ${row.item_number}`}
+                            value={row.unit_price}
+                            change={(unit_price) => update(index, { unit_price })}
+                          />
+                        </td>
+                        <td
+                          data-label="Total (CLP)"
+                          className="px-2 text-right font-mono font-semibold max-lg:p-1 max-lg:leading-8 lg:w-32"
+                        >
+                          {total === null ? '—' : money(total)}
+                          {row.source_total && total !== Number(row.source_total) && (
+                            <p className="text-warning">PDF {money(Number(row.source_total))}</p>
+                          )}
+                        </td>
+                      </>
+                    )}
                     <td className="col-start-2 row-start-1 justify-self-end lg:w-10">
                       <button
                         className="icon-btn danger"
                         type="button"
+                        title="Eliminar partida"
                         aria-label={`Quitar partida ${row.item_number}`}
                         onClick={() => remove(index)}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={16} />
                       </button>
                     </td>
                   </tr>
@@ -194,24 +309,21 @@ export function BudgetEditor({ draft, change }: Props) {
             </tbody>
           </table>
         </div>
-        {!rows.length ? (
+        {!rows.length && (
           <p className="p-2 text-center text-xs text-muted">
-            Sin partidas. El desglose por ítem es opcional.
+            Agrega al menos una partida monetaria.
           </p>
-        ) : (
-          <div className="toolbar text-xs">
-            <span className="text-warning">
-              {complete &&
-                subtotal !== Number(draft.total_cost) &&
-                'La suma de partidas difiere del costo. Puedes guardar de todas formas.'}
-            </span>
-            <span>
-              Suma de partidas{' '}
-              <strong className="font-mono">{complete ? money(subtotal) : '—'}</strong>
-            </span>
-          </div>
         )}
       </section>
+      <div className="toolbar sticky bottom-0 rounded-lg max-sm:gap-1 max-sm:text-xs border border-line bg-card px-3 py-2 text-sm shadow-xs">
+        <span>{quantity(rows.filter((r) => !r.heading).length, 'partida')}</span>
+        <span>
+          Neto <b>{draft.total_net ? money(net) : '—'}</b>
+        </span>
+        <strong className="text-primary">
+          Total con IVA {draft.total_net ? money(withVat(net)) : '—'}
+        </strong>
+      </div>
     </>
   );
 }

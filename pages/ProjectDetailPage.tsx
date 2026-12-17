@@ -1,3 +1,5 @@
+import { ProjectState } from '../components/projects/ProjectCard';
+import { Orders } from '../components/projects/Orders';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -9,7 +11,7 @@ import {
   Pencil,
   ReceiptText,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { projectQuery } from '../api/projects';
 import { getProjectReport, type ProjectReport } from '../api/reports';
@@ -22,7 +24,7 @@ import { Installments, InvoiceList } from '../components/invoices/InvoiceList';
 import { MaterialList, MaterialSummary } from '../components/materials/MaterialList';
 import { QueryFeedback } from '../components/ui/QueryFeedback';
 import { useFormState } from '../context/sessionDraft';
-import { paymentModes, projectStatuses, type ProjectRecord } from '../types/project.types';
+import { paymentModes, type ProjectRecord } from '../types/project.types';
 
 const tabs = [
   { name: 'Resumen', short: 'Resumen', icon: ChartNoAxesCombined },
@@ -75,16 +77,17 @@ function Balance({ report }: { report: ProjectReport }) {
       <dl className="grid grid-cols-2 gap-2 xl:grid-cols-4">
         <Metric label="Presupuesto neto" value={p.quoted_net} />
         <Metric label="Materiales reales" value={costs.actual_materials_net} />
-        <Metric label="Gastos generales" value={costs.general_expenses} />
+        <Metric
+          label="Gastos generales y utilidades"
+          value={costs.general_expenses + p.expected_utilities}
+        />
         <Metric label="Margen después de materiales" value={p.margin_after_materials} highlight />
       </dl>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
         <span>
           Costo presupuestado <b className="font-mono text-ink">{money(costs.budgeted_cost)}</b>
         </span>
-        <span>
-          Utilidad esperada <b className="font-mono text-ink">{money(p.expected_utilities)}</b>
-        </span>
+
         <span>
           Costo presupuestado menos materiales{' '}
           <b className={'font-mono ' + (costs.cost_variance < 0 ? 'text-error' : 'text-ink')}>
@@ -93,44 +96,87 @@ function Balance({ report }: { report: ProjectReport }) {
         </span>
       </div>
       <p className="text-xs text-muted">
-        El margen descuenta materiales y gastos generales del presupuesto neto. Otros costos
-        operativos pueden reducir la utilidad final.
+        El margen descuenta los materiales reales del presupuesto neto. Otros costos operativos
+        pueden reducir la utilidad final.
       </p>
     </section>
   );
 }
 
-function Billing({ report, pending }: { report: ProjectReport; pending: number }) {
-  const b = report.billing;
+function Billing({ project, report }: { project: ProjectRecord; report?: ProjectReport }) {
+  const p = project.progress;
+  const pending = project.invoices.filter((i) => !i.is_draft && i.status === 'PENDING').length;
+  const checks = [
+    [project.status === 'COMPLETED' || project.status === 'PAID', 'Trabajo completado'],
+    [p.issued > 0, 'Facturas emitidas vigentes (' + p.issued + ')'],
+    [p.issued > 0 && p.invoiced === p.gross, 'Facturación igual al presupuesto'],
+    [p.settled, 'Todas las facturas vigentes pagadas'],
+    [
+      p.issued > 0 && !p.missing,
+      p.missing
+        ? p.missing === 1
+          ? 'Falta 1 PDF de factura'
+          : 'Faltan ' + p.missing + ' PDF de factura'
+        : 'PDF de facturas registrados',
+    ],
+  ] as const;
   return (
-    <section className="card space-y-2">
+    <section className="card space-y-3">
       <div className="toolbar">
         <h2 className="section-title">
-          <ReceiptText size={17} className="text-primary" />
-          Facturación y cobros
+          <ReceiptText size={17} />
+          Facturación y cobros · con IVA
         </h2>
-        <span className="rounded bg-sidebar px-2 py-1 text-xs font-semibold">
+        <span className="text-sm text-muted">
           {pending} {pending === 1 ? 'factura pendiente' : 'facturas pendientes'}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+        <Metric label="Presupuesto con IVA" value={p.gross} />
+        <Metric label="Total facturado" value={p.invoiced} />
+        <Metric label="Total cobrado" value={p.paid} />
+        <Metric label="Pendiente de facturar" value={p.pending_invoice} />
         <Metric
-          label="Total facturado"
-          value={b.invoiced_total}
-          note={'Neto ' + money(b.invoiced_net)}
+          label="Pendiente de cobrar"
+          value={p.invoiced - p.paid}
+          note="Solo facturas emitidas"
         />
-        <Metric label="Total cobrado" value={b.paid_total} note="Pagos con IVA" />
-        <Metric label="Saldo por cobrar" value={b.pending_collection} note="Incluye IVA" />
         <Metric
-          label="Por facturar · neto"
-          value={b.pending_to_invoice_net}
-          note={'Exceso neto ' + money(b.over_budget_net)}
+          label="Presupuesto aún no cobrado"
+          value={p.pending_payment}
+          highlight
+          note="Presupuesto menos cobros"
         />
       </dl>
-      {b.over_budget_net > 0 && (
+      {p.invoiced > p.gross && (
         <p role="status" className="notice">
-          El neto facturado supera el presupuesto en <strong>{money(b.over_budget_net)}</strong>.
+          Sobrefacturación con IVA de {money(p.invoiced - p.gross)}. Revisa las cuotas antes de
+          cerrar.
         </p>
+      )}
+      {p.paid > p.gross && (
+        <p className="notice">Cobrado en exceso · {money(p.paid - p.gross)} con IVA.</p>
+      )}
+      {!!report?.billing.over_budget_net && (
+        <p className="notice">Exceso neto facturado · {money(report.billing.over_budget_net)}.</p>
+      )}
+      {project.status !== 'CANCELLED' && (
+        <div className="space-y-2 border-t border-line pt-3">
+          <h3 className="font-semibold">Requisitos para cerrar como pagado</h3>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            {checks.map(([ok, label]) => (
+              <li key={label} className={ok ? 'text-primary' : 'text-warning'}>
+                <span aria-hidden>{ok ? '✓ ' : '○ '}</span>
+                <span className="sr-only">{ok ? 'Cumplido · ' : 'Pendiente · '}</span>
+                {label}
+              </li>
+            ))}
+          </ul>
+          <p className="text-caption text-muted">
+            El servidor verifica la disponibilidad de los PDF al cerrar.{' '}
+            {p.missing > 0 ? 'Adjunta los documentos pendientes en Documentación.' : ''}
+          </p>
+        </div>
       )}
     </section>
   );
@@ -142,10 +188,15 @@ function Budget({ project }: { project: ProjectRecord }) {
       <h2 className="section-title">Presupuesto y partidas</h2>
       <dl className="grid grid-cols-2 gap-2 xl:grid-cols-4">
         <Metric label="Costo presupuestado" value={project.total_cost} />
-        <Metric label="Gastos generales" value={project.general_expenses} />
-        <Metric label="Utilidad esperada" value={project.utilities} />
+        <Metric
+          label="Gastos generales y utilidades"
+          value={project.general_expenses + project.utilities}
+        />
+        <Metric label="IVA 19%" value={project.progress.gross - project.total_net} />
+        <Metric label="Total con IVA" value={project.progress.gross} />
         <Metric label="Presupuesto neto" value={project.total_net} highlight />
       </dl>
+      <p>Presupuesto realizado por {project.prepared_by || '—'}</p>
       {project.details.length ? (
         <div className="overflow-x-auto rounded border border-line">
           <table
@@ -163,21 +214,29 @@ function Budget({ project }: { project: ProjectRecord }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60">
-              {project.details.map((row) => (
-                <tr key={row.item_number} className="font-mono [&>td]:p-2">
-                  <td className="max-lg:hidden">{row.item_number}</td>
-                  <td className="col-span-2 min-w-36 text-left font-sans max-lg:font-semibold">
-                    <span className="lg:hidden">{row.item_number}. </span>
-                    {row.description}
-                  </td>
-                  <td data-label="Unidad">{row.unit}</td>
-                  <td data-label="Cantidad">{Number(row.quantity).toLocaleString('es-CL')}</td>
-                  <td data-label="Precio unitario">{money(row.unit_price)}</td>
-                  <td data-label="Total (CLP)" className="font-semibold">
-                    {money(row.total)}
-                  </td>
-                </tr>
-              ))}
+              {project.details.map((row) =>
+                row.heading ? (
+                  <tr key={row.item_number}>
+                    <th colSpan={6} className="p-2 text-left bg-soft">
+                      {row.item_number} · {row.description}
+                    </th>
+                  </tr>
+                ) : (
+                  <tr key={row.item_number} className="font-mono [&>td]:p-2">
+                    <td className="max-lg:hidden">{row.item_number}</td>
+                    <td className="col-span-2 min-w-36 text-left font-sans max-lg:font-semibold">
+                      <span className="lg:hidden">{row.item_number}. </span>
+                      {row.description}
+                    </td>
+                    <td data-label="Unidad">{row.unit}</td>
+                    <td data-label="Cantidad">{Number(row.quantity).toLocaleString('es-CL')}</td>
+                    <td data-label="Precio unitario">{money(row.unit_price)}</td>
+                    <td data-label="Total (CLP)" className="font-semibold">
+                      {money(row.total)}
+                    </td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </table>
         </div>
@@ -191,10 +250,13 @@ function Budget({ project }: { project: ProjectRecord }) {
 function ProjectPanel({ project }: { project: ProjectRecord }) {
   const { state } = useLocation();
   const [notice, setNotice] = useState<string>(state?.notice ?? '');
-  const [tab, setTab] = useFormState<Tab>('finance-tab', 'Resumen');
+  const [tab, setTab] = useFormState<Tab>(
+    'finance-tab',
+    state?.addOrder ? 'Documentación' : state?.invoiceId ? 'Facturación y cuotas' : 'Resumen',
+  );
   const [operation, setOperation] = useFormState<Operation | undefined>(
     'finance-action',
-    undefined,
+    state?.invoiceId ? { kind: 'invoice', id: state.invoiceId } : undefined,
   );
   const report = useQuery({
     queryKey: ['reports', 'project', project.id],
@@ -202,10 +264,12 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
     networkMode: 'always',
     retry: false,
   });
+  const order = useRef<(() => boolean) | null>(null);
   const summary = tab === 'Resumen';
   const invoicing = tab === 'Facturación y cuotas';
   const materials = tab === 'Materiales y compras';
   function open(action: Operation) {
+    if (order.current && !order.current()) return;
     setNotice('');
     setOperation(action);
   }
@@ -216,23 +280,21 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
           <div className="flex flex-wrap items-center gap-2">
             <Link className="text-link" to="/folios">
               <ArrowLeft size={14} />
-              Volver al tablero
+              Volver a folios
             </Link>
             <strong className="border-l border-line pl-2 font-mono text-primary">
               FOLIO #{project.sheet}
             </strong>
-            <span
-              className={
-                'rounded px-2 py-1 text-caption font-semibold ' +
-                (project.status === 'PENDING'
-                  ? 'bg-warning-bg text-warning'
-                  : project.status === 'CANCELLED'
-                    ? 'bg-error-bg text-error'
-                    : 'bg-selected text-primary')
+            <ProjectState
+              detail
+              project={project}
+              canClose={
+                project.progress.can_close &&
+                project.status !== 'PAID' &&
+                project.status !== 'CANCELLED'
               }
-            >
-              {projectStatuses[project.status]}
-            </span>
+              onChanged={() => setNotice('Estado actualizado.')}
+            />
           </div>
           <Link
             className="btn btn-secondary max-sm:px-2"
@@ -261,6 +323,7 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             <dt className="eyebrow">Lugar de trabajo</dt>
             <dd className="font-semibold">{project.work_place || '—'}</dd>
             <dd className="text-xs text-muted">Responsable · {project.assignee || '—'}</dd>
+            <dd className="text-xs text-muted">{project.assignee_email}</dd>
           </div>
           <div>
             <dt className="eyebrow">Modalidad de pago</dt>
@@ -268,8 +331,34 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             <dd className="text-xs text-muted">Fecha comercial · {dueDate(project.date)}</dd>
           </div>
         </dl>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="btn"
+            onClick={() =>
+              open({
+                kind: 'invoice',
+                installment: project.payment_plan
+                  ?.map((_, index) => index + 1)
+                  .find(
+                    (n) =>
+                      !project.invoices.some(
+                        (i) => i.status !== 'CANCELLED' && i.installment_number === n,
+                      ),
+                  ),
+              })
+            }
+          >
+            Registrar factura
+          </button>
+          <button className="btn btn-secondary" onClick={() => open({ kind: 'purchase' })}>
+            Registrar compra
+          </button>
+          <button className="btn btn-secondary" onClick={() => setTab('Documentación')}>
+            Adjuntar documentación
+          </button>
+        </div>
         <div
-          className="flex justify-between gap-1 lg:justify-start lg:gap-2"
+          className="flex overflow-x-auto justify-between gap-1 lg:justify-start lg:gap-2"
           role="group"
           aria-label="Secciones del proyecto"
         >
@@ -279,6 +368,7 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
               aria-label={name}
               aria-pressed={tab === name}
               onClick={() => {
+                if (name !== tab && order.current && !order.current()) return;
                 setNotice('');
                 setTab(name);
               }}
@@ -297,28 +387,24 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             {notice}
           </p>
         )}
-        {summary && <Installments invoices={project.invoices} open={open} />}
+        {(summary || invoicing) && <Billing project={project} report={report.data} />}
+        {(summary || invoicing) && <Installments project={project} open={open} />}
         {(summary || invoicing || materials) &&
           (!report.data || report.error ? (
             <QueryFeedback error={report.error} retry={report.refetch} />
           ) : (
-            <>
-              {(summary || invoicing) && (
-                <Billing
-                  report={report.data}
-                  pending={
-                    project.invoices.filter((i) => !i.is_draft && i.status === 'PENDING').length
-                  }
-                />
-              )}
-              {(summary || materials) && <Balance report={report.data} />}
-            </>
+            <>{(summary || materials) && <Balance report={report.data} />}</>
           ))}
         {summary && <MaterialSummary projectId={project.id} open={open} />}
         {tab === 'Presupuesto y partidas' && <Budget project={project} />}
         {materials && <MaterialList projectId={project.id} open={open} />}
         {invoicing && <InvoiceList projectId={project.id} open={open} />}
-        {tab === 'Documentación' && <Attachments project={project} open={open} />}
+        {tab === 'Documentación' && (
+          <>
+            <Orders beforeLeave={order} project={project} initialOpen={!!state?.addOrder} />
+            <Attachments project={project} open={open} />
+          </>
+        )}
       </div>
       {operation && (
         <FinanceDialog
@@ -336,6 +422,7 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
 }
 
 export function ProjectDetailPage() {
+  const { key: locationKey } = useLocation();
   const { term } = useParams();
   const project = useQuery(projectQuery(term!));
   return (
@@ -349,7 +436,7 @@ export function ProjectDetailPage() {
           <QueryFeedback error={project.error} retry={project.refetch} />
         </div>
       )}
-      {project.data && <ProjectPanel key={project.data.id} project={project.data} />}
+      {project.data && <ProjectPanel key={project.data.id + locationKey} project={project.data} />}
     </>
   );
 }

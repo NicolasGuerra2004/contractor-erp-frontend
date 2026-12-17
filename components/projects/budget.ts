@@ -3,6 +3,7 @@ import { civilDate, integer, santiagoToday } from '../../utils/values.ts';
 import type {
   BudgetItem,
   PaymentMode,
+  PlannedPayment,
   ProjectInput,
   ProjectPatch,
   ProjectRecord,
@@ -11,9 +12,11 @@ import type {
 } from '../../types/project.types';
 
 export interface ItemDraft {
-  item_number: number;
+  item_number: string | number;
+  heading?: boolean;
+  source_total?: string;
   description: string;
-  unit: Unit;
+  unit: Unit | '';
   quantity: string;
   unit_price: string;
 }
@@ -25,8 +28,16 @@ export interface ProjectDraft {
   date: string;
   work_place: string;
   assignee: string;
+  assignee_email: string;
+  prepared_by: string;
+  percent: string | null;
+  source?: { total_net: string; total_cost: string; general_expenses: string; utilities: string };
   status: ProjectStatus;
   payment_modality: PaymentMode;
+  // null preserves a legacy folio. Undefined uses the proposed distribution.
+  payment_plan?: { amount: string; expected_date: string }[] | null;
+  advanceRate?: string;
+  adjustSecond?: boolean;
   total_cost: string;
   general_expenses: string;
   utilities: string;
@@ -42,8 +53,21 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
     date: project?.date.slice(0, 10) ?? santiagoToday(),
     work_place: project?.work_place ?? '',
     assignee: project?.assignee ?? '',
+    assignee_email: project?.assignee_email ?? '',
+    prepared_by: project?.prepared_by ?? '',
+    percent: project
+      ? project.markup_bps == null
+        ? null
+        : String(project.markup_bps / 100)
+      : '20',
     status: project?.status ?? 'PENDING',
     payment_modality: project?.payment_modality ?? 'SINGLE_PAYMENT',
+    payment_plan: project
+      ? (project.payment_plan?.map((p) => ({
+          amount: String(p.amount),
+          expected_date: p.expected_date ?? '',
+        })) ?? null)
+      : undefined,
     total_cost: String(project?.total_cost ?? ''),
     general_expenses: String(project?.general_expenses ?? ''),
     utilities: String(project?.utilities ?? ''),
@@ -51,6 +75,7 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
     details:
       project?.details.map((row) => ({
         item_number: row.item_number,
+        heading: row.heading,
         description: row.description,
         unit: row.unit,
         quantity: String(row.quantity),
@@ -60,6 +85,7 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
 }
 
 export function itemTotal(row: ItemDraft) {
+  if (row.heading) return 0;
   const quantity = Number(row.quantity.replace(',', '.'));
   if (
     !/^\d+([.,]\d{1,2})?$/.test(row.quantity) ||
@@ -75,6 +101,117 @@ export function itemTotal(row: ItemDraft) {
   return total <= 2147483647n ? Number(total) : null;
 }
 
+export function withVat(net: number) {
+  return net + Math.round((net * 19) / 100);
+}
+
+export function paymentLabel(mode: PaymentMode, number: number) {
+  if (mode === 'SINGLE_PAYMENT' && number === 1) return 'Pago único';
+  if (mode === 'DOWN_PAYMENT' && number <= 2) return number === 1 ? 'Anticipo' : 'Saldo';
+  return 'Cuota ' + number;
+}
+
+export function paymentRows(draft: ProjectDraft, equal = false) {
+  if (draft.payment_plan === null) return [];
+  const gross = withVat(Number(draft.total_net));
+  const count =
+    draft.payment_modality === 'SINGLE_PAYMENT'
+      ? 1
+      : draft.payment_modality === 'DOWN_PAYMENT'
+        ? 2
+        : 3;
+  const rows = Array.from({ length: count }, (_, i) => ({
+    amount:
+      !equal && draft.payment_plan
+        ? draft.payment_plan[i].amount
+        : String(Math.floor(gross / count) + Number(i < gross % count)),
+    expected_date: draft.payment_plan?.[i]?.expected_date ?? '',
+  }));
+  if (count === 2 && draft.advanceRate !== undefined) {
+    const rate = Number(draft.advanceRate.replace(',', '.'));
+    rows[0].amount = Number.isFinite(rate)
+      ? String(Math.round((gross * Math.round(rate * 100)) / 10000))
+      : '';
+  }
+  const balance = !equal && count === 3 && draft.adjustSecond ? 1 : count - 1;
+  rows[balance].amount = String(
+    gross -
+      rows.reduce((sum, row, i) => (i === balance ? sum : sum + (Number(row.amount) || 0)), 0),
+  );
+  return rows;
+}
+
+export function editPayment(draft: ProjectDraft, index: number, amount: string) {
+  const rows = paymentRows(draft);
+  rows[index].amount = amount;
+  return { payment_plan: rows, adjustSecond: index === 2 };
+}
+
+export function paymentIssue(draft: ProjectDraft) {
+  if (draft.payment_plan === null) return;
+  const rows = paymentRows(draft);
+  const rate = draft.advanceRate;
+  if (
+    draft.payment_modality === 'DOWN_PAYMENT' &&
+    rate !== undefined &&
+    (!/^\d{1,2}([.,]\d{1,2})?$/.test(rate) || Number(rate.replace(',', '.')) <= 0)
+  )
+    return 'Ingresa un porcentaje mayor que 0 y menor que 100, con hasta dos decimales.';
+  if (rows.some((row) => row.expected_date && !civilDate(row.expected_date)))
+    return 'Revisa las fechas previstas.';
+  if (
+    rows.some((row) => !/^\d+$/.test(row.amount) || (rows.length > 1 && Number(row.amount) < 1)) ||
+    rows.reduce((sum, row) => sum + Number(row.amount), 0) !== withVat(Number(draft.total_net))
+  )
+    return 'Cada pago debe ser al menos $1 y la suma debe coincidir con el total con IVA.';
+}
+
+function plannedPayments(draft: ProjectDraft): PlannedPayment[] {
+  return paymentRows(draft).map((p) => ({
+    amount: Number(p.amount),
+    expected_date: p.expected_date || null,
+  }));
+}
+
+export function equivalentPercent(draft: ProjectDraft) {
+  const cost = Number(draft.total_cost);
+  if (!cost || !integer(draft.general_expenses) || !integer(draft.utilities)) return null;
+  const bps = Math.round(
+    ((Number(draft.general_expenses) + Number(draft.utilities)) * 10000) / cost,
+  );
+  return bps > 99999999 ? null : String(bps / 100);
+}
+
+export function recalculate(draft: ProjectDraft): ProjectDraft {
+  const cost = draft.details.reduce((sum, row) => sum + (itemTotal(row) ?? 0), 0);
+  const rate = draft.percent?.replace(',', '.');
+  const amount =
+    rate == null
+      ? draft.general_expenses
+      : /^\d{1,6}(?:\.\d{1,2})?$/.test(rate)
+        ? String((BigInt(cost) * BigInt(Math.round(Number(rate) * 100)) + 5000n) / 10000n)
+        : '';
+  // Switching modes without changing the amount must preserve historical allocations.
+  const keepSplit =
+    rate != null &&
+    amount !== '' &&
+    integer(draft.general_expenses) &&
+    integer(draft.utilities) &&
+    Number(amount) === Number(draft.general_expenses) + Number(draft.utilities);
+  const expenses = keepSplit ? draft.general_expenses : amount;
+  const utilities = rate == null || keepSplit ? draft.utilities : '0';
+  return {
+    ...draft,
+    total_cost: String(cost),
+    general_expenses: expenses,
+    utilities,
+    total_net:
+      integer(amount) && integer(utilities)
+        ? String(cost + Number(expenses) + Number(utilities))
+        : '',
+  };
+}
+
 export function breakdown(draft: ProjectDraft) {
   const amounts = [draft.total_cost, draft.general_expenses, draft.utilities];
   return amounts.every((value) => integer(value || '0'))
@@ -83,6 +220,11 @@ export function breakdown(draft: ProjectDraft) {
 }
 
 export function validateGeneral(draft: ProjectDraft) {
+  if (
+    draft.assignee_email.trim() &&
+    (!draft.assignee.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.assignee_email.trim()))
+  )
+    return 'Completa el nombre y el correo del responsable.';
   if (!draft.client) return 'Selecciona o registra un cliente.';
   if (!integer(draft.sheet) || Number(draft.sheet) < 1)
     return 'El folio debe ser un entero entre 1 y 2.147.483.647.';
@@ -91,20 +233,34 @@ export function validateGeneral(draft: ProjectDraft) {
 }
 
 export function validateBudget(draft: ProjectDraft) {
+  if (draft.percent !== null && !/^\d{1,6}(?:[.,]\d{1,2})?$/.test(draft.percent))
+    return 'Ingresa un porcentaje válido con hasta dos decimales, incluido el 0 %.';
+  if (!draft.details.some((d) => !d.heading)) return 'Agrega al menos una partida monetaria.';
+  if (draft.percent === null && (!integer(draft.general_expenses) || !integer(draft.utilities)))
+    return 'Ingresa un monto fijo en pesos enteros, incluido el cero.';
   const sum = breakdown(draft);
   if (sum == null || !integer(draft.total_net))
     return 'Ingresa el total neto y utiliza pesos enteros entre 0 y 2.147.483.647.';
   if (sum > 0 && Number(draft.total_net) !== sum)
     return 'El total neto debe coincidir con la suma del costo, los gastos generales y la utilidad.';
-  const numbers = new Set<number>();
+  const numbers = new Set<string>();
   for (const row of draft.details) {
-    if (!integer(String(row.item_number)) || row.item_number < 1 || numbers.has(row.item_number))
-      return 'Cada partida necesita un número positivo y único de hasta 2.147.483.647.';
-    numbers.add(row.item_number);
+    const label = String(row.item_number);
+    if (!/^[1-9]\d*(?:\.\d+)*$/.test(label) || label.length > 50 || numbers.has(label))
+      return 'Cada partida necesita un número único, por ejemplo 1 o 1.1.';
+    numbers.add(label);
+    if (!row.heading && !row.unit) return 'Selecciona la unidad de la partida ' + label + '.';
     if (!row.description.trim()) return `Falta la descripción de la partida ${row.item_number}.`;
+    if (!row.heading && !integer(row.unit_price))
+      return `Revisa el precio unitario de la partida ${label}. Ingresa pesos enteros.`;
     if (itemTotal(row) === null)
       return `Partida ${row.item_number}: usa una cantidad de 0,01 a 99.999.999,99 con hasta dos decimales. El precio y el total deben ser pesos enteros entre 0 y 2.147.483.647.`;
   }
+  if (
+    draft.details.reduce((s, d) => s + itemTotal(d)!, 0) !== Number(draft.total_cost) ||
+    sum !== Number(draft.total_net)
+  )
+    return 'Revisa la suma de partidas y el neto.';
 }
 
 export function projectInput(draft: ProjectDraft): ProjectInput {
@@ -115,9 +271,14 @@ export function projectInput(draft: ProjectDraft): ProjectInput {
     title: draft.title.trim(),
     work_place: draft.work_place.trim() || undefined,
     assignee: draft.assignee.trim() || undefined,
+    assignee_email: draft.assignee_email.trim() || null,
+    prepared_by: draft.prepared_by.trim() || null,
     date: draft.date,
     status: draft.status,
     payment_modality: draft.payment_modality,
+    ...(draft.payment_plan === null ? {} : { payment_plan: plannedPayments(draft) }),
+    markup_bps:
+      draft.percent === null ? null : Math.round(Number(draft.percent.replace(',', '.')) * 100),
     total_cost: Number(draft.total_cost),
     general_expenses: Number(draft.general_expenses),
     utilities: Number(draft.utilities),
@@ -125,9 +286,10 @@ export function projectInput(draft: ProjectDraft): ProjectInput {
     details: draft.details.map((row): BudgetItem => ({
       item_number: row.item_number,
       description: row.description.trim(),
-      unit: row.unit,
-      quantity: Number(row.quantity.replace(',', '.')),
-      unit_price: Number(row.unit_price),
+      heading: !!row.heading,
+      unit: row.unit as Unit,
+      quantity: row.heading ? 0 : Number(row.quantity.replace(',', '.')),
+      unit_price: row.heading ? 0 : Number(row.unit_price),
       total: itemTotal(row)!,
     })),
   };
@@ -137,6 +299,8 @@ export function projectChanges(initial: ProjectDraft, input: ProjectInput): Proj
   const original = projectInput(initial);
   const changes: ProjectPatch = {};
   for (const key of Object.keys(input) as (keyof ProjectInput)[]) {
+    if (key === 'payment_plan' && JSON.stringify(input[key]) === JSON.stringify(original[key]))
+      continue;
     if (key === 'sheet' || key === 'details' || input[key] === original[key]) continue;
     if (key === 'work_place' || key === 'assignee') changes[key] = input[key] ?? null;
     else Object.assign(changes, { [key]: input[key] });

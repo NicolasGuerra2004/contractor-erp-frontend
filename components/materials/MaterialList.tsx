@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+
 import { useEffect, useState } from 'react';
 import { materialQuery, getPurchases } from '../../api/materials';
 import { documentTypes } from '../../types/finance.types';
@@ -34,10 +34,6 @@ export function MaterialList({ projectId, open }: { projectId: string; open: Ope
       <div className="toolbar">
         <h2 className="section-title">Documentos de compra</h2>
         <SearchField label="Buscar número o proveedor" value={search} onChange={setSearch} />
-        <button className="btn" onClick={() => open({ kind: 'purchase' })}>
-          <Plus size={15} />
-          Registrar compra
-        </button>
       </div>
       {!list.data || list.error ? (
         <QueryFeedback error={list.error} retry={list.refetch} />
@@ -95,7 +91,11 @@ export function MaterialList({ projectId, open }: { projectId: string; open: Ope
               {doc.notes && <p className="text-xs whitespace-pre-wrap text-muted">{doc.notes}</p>}
               <div className="toolbar">
                 {doc.receipt_path ? (
-                  <DownloadButton path={doc.receipt_path} folder="purchases" />
+                  <DownloadButton
+                    name={'Compra-' + doc.document_number}
+                    path={doc.receipt_path}
+                    folder="purchases"
+                  />
                 ) : (
                   <button
                     className="text-link"
@@ -142,10 +142,6 @@ export function MaterialSummary({ projectId, open }: { projectId: string; open: 
     <section className="card space-y-3">
       <div className="toolbar">
         <h2 className="section-title">Materiales asignados</h2>
-        <button className="btn btn-secondary" onClick={() => open({ kind: 'purchase' })}>
-          <Plus size={15} />
-          Registrar compra
-        </button>
       </div>
       {!list.data || list.error ? (
         <QueryFeedback error={list.error} retry={list.refetch} />

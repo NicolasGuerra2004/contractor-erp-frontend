@@ -86,14 +86,14 @@ function Expenses({ debts, period }: Pick<DashboardReport, 'debts' | 'period'>) 
     <section className="card flex flex-col gap-3">
       <div className="toolbar">
         <h3 className="section-title">
-          <Wallet size={18} className="text-primary" aria-hidden /> Gastos fijos del período
+          <Wallet size={18} className="text-primary" aria-hidden /> Cuentas del período
         </h3>
         <Link className="text-link" to="/gastos" state={{ period }}>
-          Ver gastos <ArrowRight size={14} aria-hidden />
+          Ver cuentas <ArrowRight size={14} aria-hidden />
         </Link>
       </div>
       {paid_count === 0 && pending_count === 0 ? (
-        <EmptyState icon={ReceiptText} message="Sin gastos fijos registrados para este período." />
+        <EmptyState icon={ReceiptText} message="Sin cuentas registradas para este período." />
       ) : (
         <>
           <dl className="flex flex-1 flex-col gap-2">
@@ -101,8 +101,8 @@ function Expenses({ debts, period }: Pick<DashboardReport, 'debts' | 'period'>) 
               <dt className="flex items-center gap-2">
                 <CircleCheck size={19} className="text-primary" aria-hidden />
                 <div>
-                  <span className="font-semibold">Pagados</span>
-                  <p className="text-xs text-muted">{quantity(paid_count, 'gasto')}</p>
+                  <span className="font-semibold">Pagadas</span>
+                  <p className="text-xs text-muted">{quantity(paid_count, 'cuenta')}</p>
                 </div>
               </dt>
               <dd className="font-mono text-sm font-semibold text-primary">{money(paid_amount)}</dd>
@@ -112,7 +112,7 @@ function Expenses({ debts, period }: Pick<DashboardReport, 'debts' | 'period'>) 
                 <Clock3 size={19} className="text-warning" aria-hidden />
                 <div>
                   <span className="font-semibold">Pendientes</span>
-                  <p className="text-xs text-muted">{quantity(pending_count, 'gasto')}</p>
+                  <p className="text-xs text-muted">{quantity(pending_count, 'cuenta')}</p>
                 </div>
               </dt>
               <dd className="font-mono text-sm font-semibold text-warning">
@@ -147,9 +147,11 @@ interface MonthlySummaryProps {
 
 export function MonthlySummary({ report, onTaxDetail }: MonthlySummaryProps) {
   const { period, billing, purchases, debts, tax_balance } = report;
-  const noActivity = [billing, purchases, debts, tax_balance].every((group) =>
-    Object.values(group).every((value) => value === 0),
-  );
+  const noActivity =
+    !report.budgets.registered_count &&
+    [billing, purchases, debts, tax_balance].every((group) =>
+      Object.values(group).every((value) => value === 0),
+    );
 
   return (
     <section aria-labelledby="monthly-heading" className="space-y-3">
@@ -158,12 +160,14 @@ export function MonthlySummary({ report, onTaxDetail }: MonthlySummaryProps) {
           id="monthly-heading"
           className="flex flex-wrap items-center gap-2 text-base font-semibold"
         >
-          Resumen mensual
+          Resultados del período
           <span className="rounded bg-soft px-2 py-0.5 text-xs font-medium text-primary">
             {periodLabel(period)}
           </span>
         </h2>
-        <span className="text-xs text-muted">Montos en pesos chilenos (CLP)</span>
+        <span className="text-xs text-muted">
+          Pesos chilenos · Totales con IVA salvo indicación de neto
+        </span>
       </div>
       {noActivity && (
         <p role="status" className="rounded border border-line bg-sidebar px-3 py-2 text-muted">
@@ -171,7 +175,14 @@ export function MonthlySummary({ report, onTaxDetail }: MonthlySummaryProps) {
           fecha.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <SummaryCard
+          title="Presupuestos registrados"
+          icon={FileText}
+          value={money(report.budgets.registered_net)}
+          unit="neto"
+          caption={quantity(report.budgets.registered_count, 'folio') + ' · por fecha de registro'}
+        />
         <SummaryCard
           title="Facturación emitida"
           icon={FileText}

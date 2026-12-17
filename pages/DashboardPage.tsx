@@ -1,3 +1,4 @@
+import { DailyTasks } from '../components/layout/Notifications';
 import { useQuery } from '@tanstack/react-query';
 import { CirclePlus, ReceiptText, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
@@ -22,10 +23,9 @@ export function DashboardPage() {
 
   return (
     <div className="page">
-      <h1 className="sr-only">Dashboard financiero</h1>
-      <div className="toolbar rounded-lg bg-sidebar p-2 shadow-xs">
+      <div className="toolbar">
         <div className="flex flex-wrap items-center gap-2">
-          <PeriodSelector period={period} onChange={setPeriod} />
+          <h1 className="text-2xl font-bold tracking-tight">Inicio</h1>
           <button
             className="inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-xs text-muted hover:bg-selected disabled:opacity-70"
             disabled={isFetching}
@@ -48,8 +48,8 @@ export function DashboardPage() {
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <Link to="/servicios" className="btn btn-secondary">
-            <ReceiptText size={16} aria-hidden /> Servicios
+          <Link to="/cobranzas?registrar=1" className="btn btn-secondary">
+            <ReceiptText size={16} aria-hidden /> Registrar factura
           </Link>
           <Link to="/folios/nuevo" className="btn">
             <CirclePlus size={16} aria-hidden /> Nuevo folio
@@ -61,12 +61,17 @@ export function DashboardPage() {
         <ReportFeedback error={isFetching ? null : error} retry={refetch} />
       ) : (
         <>
-          <MonthlySummary report={data} onTaxDetail={() => setDetail('tax')} />
+          <DailyTasks unbilled={data.budgets.unbilled_count} />
           <CurrentSummary
             report={data}
             updatedAt={dataUpdatedAt}
             onCollectionsDetail={() => setDetail('collections')}
           />
+          <div className="toolbar border-t border-line pt-4">
+            <strong className="text-base">Mes de consulta</strong>
+            <PeriodSelector period={period} onChange={setPeriod} />
+          </div>
+          <MonthlySummary report={data} onTaxDetail={() => setDetail('tax')} />
           {detail && (
             <ReportDetail detail={detail} period={period} onDismiss={() => setDetail(null)} />
           )}

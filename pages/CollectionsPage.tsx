@@ -1,3 +1,10 @@
+import { useSearchParams } from 'react-router-dom';
+import { InvoiceDialog } from '../components/invoices/InvoiceDialogs';
+import { InvoiceList } from '../components/invoices/InvoiceList';
+import { FinanceDialog } from '../components/finance/FinanceDialog';
+import type { Operation } from '../components/finance/actions';
+import type { ProjectRef } from '../types/finance.types';
+import { Plus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, HandCoins, ReceiptText, RefreshCw, Users, X } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -25,13 +32,28 @@ import { useFormState } from '../context/sessionDraft';
 const statuses = [
   { id: 'all', short: 'Todas', label: 'Todas las pendientes' },
   { id: 'overdue', short: 'Vencidas', label: 'Vencidas' },
-  { id: 'current', short: 'En plazo', label: 'Dentro del plazo' },
+  { id: 'today', short: 'Hoy', label: 'Vencen hoy' },
+  { id: 'soon', short: '7 días', label: 'Próximos 7 días' },
+  { id: 'current', short: 'En plazo', label: 'En plazo' },
 ] as const;
 const limit = 10;
 
-function Portfolio({ data, open }: { data: CollectionsReport; open: Open }) {
+function Portfolio({
+  data,
+  open,
+  create,
+  initial,
+}: {
+  data: CollectionsReport;
+  open: Open;
+  create: () => void;
+  initial: Filters['status'];
+}) {
   const [clientsView, setClientsView] = useFormState('collection-clients', false);
-  const [filters, setFilters] = useFormState<Filters>('collection-filters', defaults);
+  const [filters, setFilters] = useFormState<Filters>('collection-filters', {
+    ...defaults,
+    status: initial,
+  });
   const [clientSearch, setClientSearch] = useState('');
   const [start, setStart] = useState(0);
   const table = useRef<HTMLElement>(null);
@@ -45,6 +67,8 @@ function Portfolio({ data, open }: { data: CollectionsReport; open: Open }) {
   const counts = {
     all: data.summary.pending_count,
     overdue: data.summary.overdue_count,
+    today: filterInvoices(data.items, { ...defaults, status: 'today' }).length,
+    soon: filterInvoices(data.items, { ...defaults, status: 'soon' }).length,
     current: data.summary.pending_count - data.summary.overdue_count,
   };
   function change(patch: Partial<Filters>) {
@@ -66,6 +90,9 @@ function Portfolio({ data, open }: { data: CollectionsReport; open: Open }) {
       {!data.items.length ? (
         <section className="card">
           <EmptyState icon={CheckCircle2} message="No hay facturas pendientes de cobro." />
+          <button type="button" className="text-link mx-auto flex" onClick={create}>
+            Registrar una factura
+          </button>
         </section>
       ) : (
         <>
@@ -254,7 +281,27 @@ function Portfolio({ data, open }: { data: CollectionsReport; open: Open }) {
 }
 
 export function CollectionsPage() {
-  const query = useQuery(collectionsQuery);
+  const [params, setParams] = useSearchParams();
+  const initial = statuses.find((s) => s.id === params.get('vencimiento'))?.id ?? 'all';
+  const [history, setHistory] = useFormState('invoice-history', false);
+  const [creating, setCreating] = useFormState('invoice-create', params.get('registrar') === '1');
+  const [editor, setEditor] = useFormState<
+    { operation: Operation; project: ProjectRef } | undefined
+  >('history-edit', undefined);
+  const query = useQuery({ ...collectionsQuery, enabled: !history });
+  function create() {
+    setNotice('');
+    setCreating(true);
+  }
+  function endCreation() {
+    setCreating(false);
+    if (params.has('registrar')) setParams({}, { replace: true });
+  }
+  function done(message: string) {
+    setNotice(message);
+    endCreation();
+    setEditor(undefined);
+  }
   const [notice, setNotice] = useState('');
   const [action, setAction] = useFormState<{ kind: Action; item: CollectionItem } | undefined>(
     'collection-action',
@@ -273,39 +320,60 @@ export function CollectionsPage() {
             <HandCoins size={23} />
           </span>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Cobranzas y gestión de cartera</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Facturación y cobranzas</h1>
             <p className="text-xs text-muted">Todos los períodos · Saldos en pesos chilenos</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {query.data && !query.error && (
+          {!history && query.data && !query.error && (
             <span className="text-xs text-muted">
               Actualizado a las {updateTime(query.dataUpdatedAt)}
             </span>
           )}
-          <button
-            className="btn"
-            disabled={query.isFetching}
-            onClick={() => {
-              setNotice('');
-              void query.refetch();
-            }}
-          >
-            <RefreshCw size={15} /> {query.isFetching ? 'Actualizando…' : 'Actualizar'}
+          {!history && (
+            <button
+              className="btn btn-secondary"
+              disabled={query.isFetching}
+              onClick={() => {
+                setNotice('');
+                void query.refetch();
+              }}
+            >
+              <RefreshCw size={15} /> {query.isFetching ? 'Actualizando…' : 'Actualizar'}
+            </button>
+          )}
+          <button className="btn" onClick={create}>
+            <Plus size={17} />
+            Registrar factura
           </button>
         </div>
       </header>
+      <div className="segmented self-start" role="group" aria-label="Vista de facturación">
+        <button aria-pressed={!history} onClick={() => setHistory(false)}>
+          Pendientes de cobro
+        </button>
+        <button aria-pressed={history} onClick={() => setHistory(true)}>
+          Todas las facturas
+        </button>
+      </div>
+      {creating && <InvoiceDialog project={null} close={endCreation} done={done} />}
+      {editor && <FinanceDialog {...editor} close={() => setEditor(undefined)} done={done} />}
+
       {notice && (
         <p role="status" className="rounded bg-soft px-3 py-2 text-primary">
           {notice}
         </p>
       )}
-      {query.error || !query.data ? (
+      {history ? (
+        <InvoiceList
+          open={(operation, project) => (project ? setEditor({ operation, project }) : create())}
+        />
+      ) : query.error || !query.data ? (
         <div className="card">
           <QueryFeedback error={query.isFetching ? null : query.error} retry={query.refetch} />
         </div>
       ) : (
-        <Portfolio data={query.data} open={open} />
+        <Portfolio key={initial} initial={initial} data={query.data} open={open} create={create} />
       )}
       {action && (
         <FollowUp

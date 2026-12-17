@@ -93,6 +93,8 @@ export function serverSummary(record: ProjectRecord | InvoiceRecord | PurchaseDo
       [
         record.work_place,
         record.assignee,
+        record.assignee_email,
+        record.prepared_by,
         projectStatuses[record.status],
         paymentModes[record.payment_modality],
       ]
@@ -100,10 +102,8 @@ export function serverSummary(record: ProjectRecord | InvoiceRecord | PurchaseDo
         .join(' · '),
       'Costo ' +
         money(record.total_cost) +
-        ' · Gastos ' +
-        money(record.general_expenses) +
-        ' · Utilidad ' +
-        money(record.utilities) +
+        ' · Gastos generales y utilidades ' +
+        money(record.general_expenses + record.utilities) +
         ' · Neto ' +
         money(record.total_net),
       ...record.details.map((row) =>
@@ -143,6 +143,7 @@ export function serverSummary(record: ProjectRecord | InvoiceRecord | PurchaseDo
         ' · OC ' +
         (record.purchase_order_number || '—'),
       invoiceSummary(record),
+      [record.payment_method, record.reference_text].filter(Boolean).join(' · '),
       [record.credit_note_number, record.credit_note_reason].filter(Boolean).join(' · '),
     );
   return lines.join('\n');

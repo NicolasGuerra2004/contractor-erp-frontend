@@ -1,10 +1,44 @@
 @layer components {
+  .segmented {
+    @apply inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-soft p-1 text-xs font-semibold;
+  }
+  .segmented button {
+    @apply min-h-8 flex-1 rounded-md px-2 py-1 text-muted hover:text-primary sm:flex-auto;
+  }
+  .segmented button[aria-pressed='true'] {
+    @apply bg-card text-primary shadow-xs ring-1 ring-line;
+  }
+  .calculated {
+    @apply flex min-h-10 items-center justify-between gap-2 rounded-md bg-soft px-3 py-2 text-sm text-muted;
+  }
+  .calculated strong {
+    @apply text-ink tabular-nums;
+  }
+  /* Edge y WebView2 usan el idioma del sistema al editar la fecha. */
+  .civil-date + span {
+    display: none;
+  }
+  @supports selector(input::-webkit-datetime-edit) {
+    .civil-date:not(:focus):not(:user-invalid)::-webkit-datetime-edit {
+      opacity: 0;
+    }
+    .civil-date:not(:focus):not(:user-invalid) + span {
+      display: flex;
+    }
+  }
+  .field:disabled,
+  .field:read-only:not(select):not([type='file']) {
+    @apply bg-surface;
+  }
+  .field:disabled {
+    @apply border-line text-muted;
+  }
   .card {
     @apply min-w-0 rounded-lg border border-line/60 bg-card p-3 shadow-xs;
   }
 
   .btn {
-    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-primary px-3 py-1.5 font-semibold text-card transition-colors;
+    @apply inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-semibold text-card transition-colors;
     @apply enabled:hover:bg-primary-hover disabled:opacity-60;
   }
 
@@ -80,7 +114,7 @@
   }
 
   .section-title {
-    @apply flex items-center gap-2 text-base leading-snug font-semibold;
+    @apply flex items-center gap-2 text-lg leading-snug font-semibold tracking-tight;
   }
 
   .eyebrow {
@@ -92,7 +126,7 @@
   }
 
   .page {
-    @apply flex min-w-0 flex-col gap-3 p-3 sm:p-4;
+    @apply flex min-w-0 flex-col gap-4 p-3 sm:p-5;
   }
 
   .toolbar {
@@ -151,4 +185,9 @@
       @apply mb-0.5 block font-sans text-caption font-medium text-muted;
     }
   }
+}
+
+.dialog-panel:has(.review-open) {
+  max-width: min(97vw, 1680px);
+  width: 97vw;
 }

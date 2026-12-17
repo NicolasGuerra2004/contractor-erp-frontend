@@ -25,6 +25,7 @@ export function PeriodSelector({
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
       <div className="flex items-center gap-1 rounded border border-line bg-card px-1">
         <button
+          type="button"
           aria-label="Mes anterior"
           className="rounded p-1 hover:bg-soft disabled:opacity-40"
           disabled={period === '0001-01'}
@@ -60,6 +61,7 @@ export function PeriodSelector({
           )}
         </select>
         <button
+          type="button"
           aria-label="Mes siguiente"
           className="rounded p-1 hover:bg-soft disabled:opacity-40"
           disabled={period === '9999-12'}
@@ -69,7 +71,7 @@ export function PeriodSelector({
         </button>
       </div>
       {period !== today && (
-        <button className="text-link p-1" onClick={() => onChange(today)}>
+        <button type="button" className="text-link p-1" onClick={() => onChange(today)}>
           Mes actual
         </button>
       )}

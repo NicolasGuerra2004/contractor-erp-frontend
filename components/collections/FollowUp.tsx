@@ -14,7 +14,14 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { QueryFeedback } from '../ui/QueryFeedback';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
-import { invoiceName, invoiceText, mailto, makeReminder, sameInvoice } from './portfolio';
+import {
+  invoiceName,
+  invoiceText,
+  paymentName,
+  mailto,
+  makeReminder,
+  sameInvoice,
+} from './portfolio';
 
 export type Action = 'detail' | 'pay' | 'reminder';
 export type Open = (kind: Action, item: CollectionItem) => void;
@@ -230,7 +237,7 @@ function InvoiceDetail({
           <dl className="grid grid-cols-2 gap-3">
             {[
               ['Orden de compra', item.purchase_order_number || 'Sin informar'],
-              ['Cuota', item.installment_number],
+              ['Pago asociado', paymentName(item)],
               ['Emisión', dueDate(item.issue_date)],
               ['Vencimiento', dueDate(item.due_date)],
               ['Neto', money(item.net_amount)],
@@ -248,7 +255,11 @@ function InvoiceDetail({
           </div>
           <div className="toolbar">
             {invoice.pdf_path ? (
-              <DownloadButton path={invoice.pdf_path} folder="invoices" />
+              <DownloadButton
+                name={'Folio-' + item.project.sheet + '_Factura-' + invoice.sii_number}
+                path={invoice.pdf_path}
+                folder="invoices"
+              />
             ) : (
               <p className="text-xs text-muted">Sin documento adjunto.</p>
             )}
@@ -279,5 +290,11 @@ interface Props {
 export function FollowUp({ action: { kind, item }, open, close, done }: Props) {
   if (kind === 'reminder') return <Reminder item={item} close={close} />;
   if (kind === 'detail') return <InvoiceDetail item={item} open={open} close={close} />;
-  return <PaymentDialog invoice={{ ...item, id: item.invoice_id }} close={close} done={done} />;
+  return (
+    <PaymentDialog
+      invoice={{ ...item, project: { ...item.project, client: item.client }, id: item.invoice_id }}
+      close={close}
+      done={done}
+    />
+  );
 }

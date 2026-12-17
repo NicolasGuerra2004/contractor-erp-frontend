@@ -156,15 +156,13 @@ test('límites de cuotas, fecha de vencimiento y SII previamente asignado', () =
     invoiceError({ ...draft, project: second, installment_number: 1 }, invoice),
     undefined,
   );
+  const advance = { ...project, payment_modality: 'DOWN_PAYMENT' };
+  const third = { ...draft, project: advance, installment_number: 3 };
+  assert.ok(invoiceError(third, invoice));
+  assert.ok(invoiceError(third));
+  assert.equal(invoiceError({ ...third, installment_number: 2 }), undefined);
   assert.equal(
-    invoiceError(
-      {
-        ...draft,
-        project: { ...project, payment_modality: 'DOWN_PAYMENT' },
-        installment_number: 3,
-      },
-      invoice,
-    ),
+    invoiceError(third, { ...invoice, project: advance, installment_number: 3 }),
     undefined,
   );
 });

@@ -5,7 +5,7 @@ import axios, { CanceledError, isAxiosError } from 'axios';
 export const TOKEN_KEY = 'erp_token';
 
 export const erpApi = axios.create({
-  baseURL: import.meta.env?.VITE_API_URL,
+  baseURL: import.meta.env?.VITE_API_URL || 'http://localhost:3000/api/v1',
   timeout: 15000,
 });
 
@@ -81,10 +81,12 @@ export function getApiErrorMessage(error: unknown): string {
   const url = error.config?.url ?? '';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
+    if (url.startsWith('/files/orders/'))
+      return 'Esa orden ya está registrada en el folio. Revisa la lista antes de volver a adjuntar.';
     if (isVersionConflict(error))
       return 'El registro cambió en otra sesión. Recarga y revisa los datos actuales antes de volver a confirmar.';
     if (url.startsWith('/debts'))
-      return 'Ya existe una obligación con el mismo tipo, período, proveedor y cuenta. Revisa esos campos o edita el registro existente.';
+      return 'Ya existe una cuenta con el mismo tipo, período, proveedor y cuenta. Revisa esos campos o edita el registro existente.';
     if (url.startsWith('/materials'))
       return 'Ya existe una compra con ese RUT, tipo de documento y número.';
     if (url.startsWith('/invoices')) {
@@ -100,7 +102,7 @@ export function getApiErrorMessage(error: unknown): string {
   }
   if (error.response.status === 404) {
     if (url.startsWith('/debts'))
-      return 'Esta obligación ya no existe. Cierra el diálogo y revisa el listado actualizado.';
+      return 'Esta cuenta ya no existe. Cierra el diálogo y revisa el listado actualizado.';
     if (url.startsWith('/files/'))
       return 'El adjunto ya no está disponible en esta ruta o el registro dejó de existir.';
     if (/Project with/i.test(message))
@@ -113,9 +115,25 @@ export function getApiErrorMessage(error: unknown): string {
     if (url.startsWith('/projects')) return 'No se encontró el folio solicitado.';
   }
   switch (error.response.status) {
+    case 503:
+      if (/Document storage unavailable/i.test(message))
+        return 'No se pudo comprobar el almacenamiento de documentos. Inténtalo de nuevo más tarde.';
+      return 'El servicio no está disponible. Inténtalo de nuevo más tarde.';
     case 400:
+      if (/Historical installment/i.test(message))
+        return 'Se debe conservar la tercera cuota histórica de este folio.';
+      if (/payment[ _]plan/i.test(message))
+        return 'Revisa los importes y fechas del plan. La suma debe coincidir con el presupuesto con IVA.';
+      if (/DOWN_PAYMENT/i.test(message))
+        return 'El plan de anticipo admite solo un anticipo y un saldo.';
+      if (/Reopen paid/i.test(message))
+        return 'Cambia el estado del folio a Completado antes de corregir su facturación.';
+      if (/Paid project invoice PDF unavailable/i.test(message))
+        return 'Falta un PDF de factura en el almacenamiento. Recupera el archivo o vuelve a adjuntarlo antes de cerrar el folio.';
+      if (/Paid project/i.test(message))
+        return 'Verifica que todas las facturas emitidas tengan PDF, estén pagadas y coincidan con el total con IVA.';
       if (url.startsWith('/debts'))
-        return 'Revisa el tipo de servicio, el período, las fechas y el monto de la obligación.';
+        return 'Revisa el tipo de servicio, el período, las fechas y el monto de la cuenta.';
       if (/draft invoice/i.test(message))
         return 'Registra el número SII antes de pagar o anular la factura.';
       if (/SINGLE_PAYMENT/i.test(message))

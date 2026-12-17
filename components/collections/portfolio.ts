@@ -1,3 +1,5 @@
+import { paymentLabel } from '../projects/budget.ts';
+import { santiagoToday } from '../../utils/values.ts';
 import type { CollectionItem } from '../../api/reports';
 import type { InvoiceDetail } from '../../api/invoices';
 import type { Amounts } from '../../types/finance.types';
@@ -23,7 +25,7 @@ export const orders = {
 export type Filters = {
   search: string;
   client: string;
-  status: 'all' | 'overdue' | 'current';
+  status: 'all' | 'overdue' | 'current' | 'today' | 'soon';
   order: keyof typeof orders;
   age?: number;
 };
@@ -57,9 +59,13 @@ export function byAge(items: CollectionItem[]) {
   return result;
 }
 
-export function filterInvoices(items: CollectionItem[], filters: Filters) {
+export function filterInvoices(items: CollectionItem[], filters: Filters, today = santiagoToday()) {
   const term = normalize(filters.search);
+  const day = Date.parse(today);
   const matches = items.filter((i) => {
+    const days = (Date.parse(i.due_date.slice(0, 10)) - day) / 86400000;
+    if (filters.status === 'today' && days !== 0) return false;
+    if (filters.status === 'soon' && !(days >= 1 && days <= 7)) return false;
     if (
       (filters.status === 'overdue' && !i.is_overdue) ||
       (filters.status === 'current' && i.is_overdue)
@@ -157,6 +163,10 @@ export function sameInvoice(item: CollectionItem, invoice: InvoiceDetail) {
   );
 }
 
+export function paymentName(item: CollectionItem) {
+  return paymentLabel(item.project.payment_modality, item.installment_number);
+}
+
 export function invoiceName(item: CollectionItem) {
   return item.sii_number == null ? 'Factura sin número SII' : 'Factura N.º ' + item.sii_number;
 }
@@ -164,7 +174,7 @@ export function invoiceText(item: CollectionItem) {
   return [
     item.client.name + ' · RUT ' + formatRut(item.client.rut),
     'Folio #' + item.project.sheet + ' · ' + item.project.title,
-    invoiceName(item) + ' · Cuota ' + item.installment_number,
+    invoiceName(item) + ' · ' + paymentName(item),
     item.purchase_order_number && 'Orden de compra ' + item.purchase_order_number,
     'Emisión ' + dueDate(item.issue_date) + ' · Vencimiento ' + dueDate(item.due_date),
     'Neto ' +

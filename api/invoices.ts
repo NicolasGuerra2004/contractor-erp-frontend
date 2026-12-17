@@ -4,13 +4,13 @@ import type { InvoiceInput, InvoiceRecord, InvoiceStatus } from '../types/financ
 import { erpApi } from './erpApi.ts';
 
 export async function getInvoices(
-  projectId: string,
+  projectId: string | undefined,
   status: InvoiceStatus | '',
   offset: number,
   signal: AbortSignal,
 ) {
   return (
-    await erpApi.get<Page<InvoiceRecord>>('/invoices', {
+    await erpApi.get<Page<InvoiceDetail>>('/invoices', {
       params: { projectId, status: status || undefined, offset, limit: 10 },
       signal,
     })

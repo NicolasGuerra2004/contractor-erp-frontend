@@ -158,11 +158,18 @@ export function creditInput(note: CreditDraft) {
   };
 }
 
-export function invoiceDraft(project: ProjectRef, invoice?: InvoiceRecord) {
+export function dueFrom(issue: string, days: number) {
+  if (!civilDate(issue)) return '';
+  return new Date(Date.parse(issue) + days * 86400000).toISOString().slice(0, 10);
+}
+
+export function invoiceDraft(project: ProjectRef | null, invoice?: InvoiceRecord) {
   return {
     project: invoice?.project ?? project,
     sii_number: String(invoice?.sii_number ?? ''),
     purchase_order_number: invoice?.purchase_order_number ?? '',
+    payment_method: invoice?.payment_method ?? '',
+    reference_text: invoice?.reference_text ?? '',
     installment_number: invoice?.installment_number ?? 1,
     issue_date: invoice?.issue_date.slice(0, 10) ?? santiagoToday(),
     due_date: invoice?.due_date.slice(0, 10) ?? '',
@@ -182,8 +189,15 @@ export function invoiceError(draft: InvoiceDraft, existing?: InvoiceRecord) {
     return 'No puedes quitar un número SII asignado.';
   if (!draft.sii_number && draft.status !== 'PENDING')
     return 'Un borrador sin SII no admite pagos ni notas de crédito.';
+  if (!draft.project) return 'Selecciona el folio de la factura.';
   if (draft.project.payment_modality === 'SINGLE_PAYMENT' && draft.installment_number !== 1)
     return 'El pago único solo admite la cuota 1.';
+  if (
+    draft.project.payment_modality === 'DOWN_PAYMENT' &&
+    draft.installment_number === 3 &&
+    !(existing?.project.id === draft.project.id && existing.installment_number === 3)
+  )
+    return 'Selecciona el anticipo o el saldo.';
   if (![1, 2, 3].includes(draft.installment_number)) return 'Selecciona una cuota del 1 al 3.';
   if (!civilDate(draft.issue_date) || ((existing || draft.due_date) && !civilDate(draft.due_date)))
     return 'Completa las fechas de la factura.';
@@ -196,9 +210,11 @@ export function invoiceError(draft: InvoiceDraft, existing?: InvoiceRecord) {
 }
 export function invoiceInput(draft: InvoiceDraft): InvoiceInput {
   return {
-    project_id: draft.project.id,
+    project_id: draft.project?.id ?? '',
     sii_number: draft.sii_number ? Number(draft.sii_number) : undefined,
     purchase_order_number: draft.purchase_order_number.trim() || null,
+    payment_method: draft.payment_method.trim() || null,
+    reference_text: draft.reference_text.trim() || null,
     installment_number: draft.installment_number,
     issue_date: draft.issue_date,
     due_date: draft.due_date || undefined,

@@ -1,5 +1,9 @@
+import { paymentLabel } from '../projects/budget';
+import type { ProjectRecord } from '../../types/project.types';
+import { Link } from 'react-router-dom';
+import type { ProjectRef } from '../../types/finance.types';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Plus } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import { useState } from 'react';
 import { getInvoices } from '../../api/invoices';
 import { invoiceStatuses, type Invoice, type InvoiceStatus } from '../../types/finance.types';
@@ -33,56 +37,125 @@ export function InvoiceBadge({ invoice }: { invoice: Invoice }) {
   );
 }
 
-export function Installments({ invoices, open }: { invoices: Invoice[]; open: Open }) {
-  const active = invoices
-    .filter((i) => i.status !== 'CANCELLED')
-    .sort((a, b) => a.installment_number - b.installment_number);
+export function Installments({ project, open }: { project: ProjectRecord; open: Open }) {
+  const active = project.invoices.filter((i) => i.status !== 'CANCELLED');
+  const numbers =
+    project.payment_plan?.map((_, i) => i + 1) ??
+    active.map((i) => i.installment_number).sort((a, b) => a - b);
   return (
     <section className="space-y-2">
-      <div className="toolbar">
-        <h2 className="section-title">Facturación por cuota</h2>
-        <button className="btn btn-secondary" onClick={() => open({ kind: 'invoice' })}>
-          <Plus size={15} />
-          Registrar factura
-        </button>
-      </div>
-      {active.length ? (
-        <div className="grid gap-3 lg:grid-cols-3">
-          {active.map((i) => (
-            <article className="card space-y-2" key={i.id}>
+      <h2 className="section-title">Plan de pagos con IVA</h2>
+      {!project.payment_plan && (
+        <p className="text-sm text-muted">
+          Folio histórico sin plan de pagos. Se muestran las facturas activas.
+        </p>
+      )}
+      <div
+        className={
+          'grid gap-3 ' +
+          (numbers.length === 3 ? 'lg:grid-cols-3' : numbers.length === 2 ? 'md:grid-cols-2' : '')
+        }
+      >
+        {numbers.map((n) => {
+          const plan = project.payment_plan?.[n - 1];
+          const label = paymentLabel(project.payment_modality, n);
+          const invoice = active.find((i) => i.installment_number === n);
+          const billed =
+            invoice && invoice.sii_number != null && !invoice.is_draft ? invoice.total_amount : 0;
+          return (
+            <article key={n} className="card space-y-2">
               <div className="toolbar">
-                <h3 className="font-semibold">Cuota {i.installment_number}</h3>
-                <InvoiceBadge invoice={i} />
+                <h3 className="font-semibold">{label}</h3>
+                {invoice ? (
+                  <InvoiceBadge invoice={invoice} />
+                ) : (
+                  <span className="text-xs text-muted">Sin factura</span>
+                )}
+              </div>
+              {plan && (
+                <div className="toolbar rounded bg-sidebar p-2">
+                  <span>
+                    Previsto · {plan.expected_date ? dueDate(plan.expected_date) : 'Sin fecha'}
+                  </span>
+                  <strong className="font-mono text-primary">{money(plan.amount)}</strong>
+                </div>
+              )}
+              <div className="toolbar">
+                <span>Facturado {invoice?.sii_number && '· SII N.º ' + invoice.sii_number}</span>
+                <strong className="font-mono">{money(billed)}</strong>
               </div>
               <div className="toolbar">
-                <strong className="font-mono text-lg">{money(i.total_amount)}</strong>
-                <span className="text-xs text-muted">
-                  {i.sii_number ? 'SII N.º ' + i.sii_number : 'Sin número SII'}
-                </span>
+                <span>Recibido</span>
+                <strong className="font-mono">
+                  {money(invoice?.status === 'PAID' ? billed : 0)}
+                </strong>
               </div>
-              <div className="toolbar text-xs text-muted">
-                <span>
-                  {i.purchase_order_number ? 'Orden ' + i.purchase_order_number : 'Sin OC'}
-                </span>
-                <span className={'flex items-center gap-1 ' + (isOverdue(i) ? 'text-error' : '')}>
-                  <CalendarDays size={13} />
-                  {i.status === 'PAID' && i.paid_at
-                    ? 'Pago ' + dueDate(i.paid_at)
-                    : (i.is_draft ? 'Fecha prevista ' : isOverdue(i) ? 'Venció ' : 'Vence ') +
-                      dueDate(i.due_date)}
-                </span>
+              {invoice && (
+                <div className="toolbar text-xs text-muted">
+                  <span>
+                    {invoice.purchase_order_number
+                      ? 'Orden ' + invoice.purchase_order_number
+                      : 'Sin OC'}
+                  </span>
+                  <span
+                    className={
+                      'flex items-center gap-1 ' + (isOverdue(invoice) ? 'text-error' : '')
+                    }
+                  >
+                    <CalendarDays size={13} />
+                    {invoice.status === 'PAID' && invoice.paid_at
+                      ? 'Pago ' + dueDate(invoice.paid_at)
+                      : invoice.is_draft
+                        ? 'Borrador · ' + money(invoice.total_amount)
+                        : (isOverdue(invoice) ? 'Venció ' : 'Vence ') + dueDate(invoice.due_date)}
+                  </span>
+                </div>
+              )}
+              {invoice && !invoice.is_draft && plan && billed !== plan.amount && (
+                <p className="text-xs text-warning">El monto facturado difiere del previsto.</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {invoice ? (
+                  <>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => open({ kind: 'invoice', id: invoice.id })}
+                    >
+                      {invoice.is_draft ? 'Editar borrador' : 'Ver factura'}
+                    </button>
+                    {!invoice.is_draft && invoice.status === 'PENDING' && (
+                      <button className="btn" onClick={() => open({ kind: 'pay', id: invoice.id })}>
+                        Registrar pago
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  project.status !== 'PAID' &&
+                  project.status !== 'CANCELLED' && (
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => open({ kind: 'invoice', installment: n })}
+                    >
+                      Facturar {label.toLowerCase()}
+                    </button>
+                  )
+                )}
               </div>
             </article>
-          ))}
-        </div>
-      ) : (
-        <p className="card text-muted">No hay facturas activas en este folio.</p>
-      )}
+          );
+        })}
+      </div>
     </section>
   );
 }
 
-export function InvoiceList({ projectId, open }: { projectId: string; open: Open }) {
+export function InvoiceList({
+  projectId,
+  open: dispatch,
+}: {
+  projectId?: string;
+  open: (action: Parameters<Open>[0], project?: ProjectRef) => void;
+}) {
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
   const [offset, setOffset] = useState(0);
   const list = useQuery({
@@ -95,7 +168,9 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
   return (
     <section className="space-y-3">
       <div className="toolbar">
-        <h2 className="section-title">Facturas del proyecto</h2>
+        <h2 className="section-title">
+          {projectId ? 'Facturas del proyecto' : 'Registro de facturas'}
+        </h2>
         <div className="flex flex-wrap gap-2">
           <select
             className="field h-8 w-auto text-xs"
@@ -106,17 +181,17 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
               setStatus(e.target.value as InvoiceStatus | '');
             }}
           >
-            <option value="">Todos los estados</option>
-            {Object.entries(invoiceStatuses).map(([key, value]) => (
+            <option value="">{projectId ? 'Todos los estados' : 'Todas las facturas'}</option>
+            {Object.entries(invoiceStatuses).map(([key]) => (
               <option key={key} value={key}>
-                {key === 'PENDING' ? 'Pendientes y borradores' : value}
+                {key === 'PENDING'
+                  ? 'Pendientes y borradores'
+                  : key === 'PAID'
+                    ? 'Pagadas'
+                    : 'Anuladas'}
               </option>
             ))}
           </select>
-          <button className="btn" onClick={() => open({ kind: 'invoice' })}>
-            <Plus size={15} />
-            Registrar factura
-          </button>
         </div>
       </div>
       {!list.data || list.error ? (
@@ -125,124 +200,156 @@ export function InvoiceList({ projectId, open }: { projectId: string; open: Open
         <>
           {!list.data.data.length && (
             <div className="card">
+              {!projectId && !status && (
+                <button className="btn btn-secondary" onClick={() => dispatch({ kind: 'invoice' })}>
+                  Registrar primera factura
+                </button>
+              )}
               <EmptyState
                 message={status ? 'Sin facturas en este estado.' : 'Sin facturas en esta página.'}
               />
             </div>
           )}
-          {list.data.data.map((i) => (
-            <article
-              key={i.id}
-              className="card space-y-2"
-              aria-label={
-                'Factura ' + (i.sii_number ?? 'sin SII') + ' cuota ' + i.installment_number
-              }
-            >
-              <div className="toolbar">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-body">
-                    {i.sii_number ? 'Factura N.º ' + i.sii_number : 'Factura sin SII'}
-                  </strong>
-                  <InvoiceBadge invoice={i} />
-                </div>
-                <span className="text-xs font-semibold text-muted">
-                  Cuota {i.installment_number} ·{' '}
-                  {i.purchase_order_number
-                    ? 'Orden de compra ' + i.purchase_order_number
-                    : 'Sin orden de compra'}
-                </span>
-              </div>
-              <dl className="grid grid-cols-2 gap-2 rounded bg-surface p-2 sm:grid-cols-3 xl:grid-cols-6">
-                {[
-                  ['Emisión', dueDate(i.issue_date)],
-                  ['Vencimiento', dueDate(i.due_date)],
-                  ['Fecha de pago', i.paid_at ? dueDate(i.paid_at) : '—'],
-                  ['Neto', money(i.net_amount)],
-                  ['IVA', money(i.iva_amount)],
-                  ['Total', money(i.total_amount)],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="eyebrow">{label}</dt>
-                    <dd
-                      className={
-                        'font-mono text-xs font-semibold ' +
-                        (label === 'Vencimiento' && isOverdue(i) ? 'text-error' : '')
-                      }
-                    >
-                      {value}
-                    </dd>
+          {list.data.data.map((i) => {
+            const open: Open = (action) => dispatch(action, i.project);
+            return (
+              <article
+                key={i.id}
+                className="card space-y-2"
+                aria-label={
+                  'Factura ' +
+                  (i.sii_number ?? 'sin SII') +
+                  ' · ' +
+                  paymentLabel(i.project.payment_modality, i.installment_number)
+                }
+              >
+                <div className="toolbar">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-body">
+                      {i.sii_number ? 'Factura N.º ' + i.sii_number : 'Factura sin SII'}
+                    </strong>
+                    <InvoiceBadge invoice={i} />
+                    {!projectId && (
+                      <Link className="text-link" to={'/folios/detalle/' + i.project.id}>
+                        Folio #{i.project.sheet} · {i.project.client.name}
+                      </Link>
+                    )}
                   </div>
-                ))}
-              </dl>
-              {i.status === 'CANCELLED' && (
-                <p className="rounded bg-sidebar p-2 text-xs">
-                  <strong>Nota de crédito N.º {i.credit_note_number}</strong> ·{' '}
-                  {i.credit_note_date && dueDate(i.credit_note_date)}{' '}
-                  {i.credit_note_reason && ' · ' + i.credit_note_reason}
-                  {i.paid_at && ' · El pago anterior queda excluido de los saldos.'}
-                </p>
-              )}
-              <div className="toolbar">
-                <div className="flex flex-wrap items-center gap-3">
-                  <button className="text-link" onClick={() => open({ kind: 'invoice', id: i.id })}>
-                    Editar factura
-                  </button>
-                  {i.pdf_path ? (
-                    <DownloadButton path={i.pdf_path} folder="invoices" />
-                  ) : (
+                  <span className="text-xs font-semibold text-muted">
+                    {paymentLabel(i.project.payment_modality, i.installment_number)} ·{' '}
+                    {i.purchase_order_number
+                      ? 'Orden de compra ' + i.purchase_order_number
+                      : 'Sin orden de compra'}
+                  </span>
+                </div>
+                <dl className="grid grid-cols-2 gap-2 rounded bg-surface p-2 sm:grid-cols-3 xl:grid-cols-6">
+                  {[
+                    ['Emisión', dueDate(i.issue_date)],
+                    ['Vencimiento', dueDate(i.due_date)],
+                    ['Fecha de pago', i.paid_at ? dueDate(i.paid_at) : '—'],
+                    ['Neto', money(i.net_amount)],
+                    ['IVA', money(i.iva_amount)],
+                    ['Total', money(i.total_amount)],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="eyebrow">{label}</dt>
+                      <dd
+                        className={
+                          'font-mono text-xs font-semibold ' +
+                          (label === 'Vencimiento' && isOverdue(i) ? 'text-error' : '')
+                        }
+                      >
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {(i.payment_method || i.reference_text) && (
+                  <p className="text-xs text-muted whitespace-pre-line">
+                    {[i.payment_method, i.reference_text].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+                {i.status === 'CANCELLED' && (
+                  <p className="rounded bg-sidebar p-2 text-xs">
+                    <strong>Nota de crédito N.º {i.credit_note_number}</strong> ·{' '}
+                    {i.credit_note_date && dueDate(i.credit_note_date)}{' '}
+                    {i.credit_note_reason && ' · ' + i.credit_note_reason}
+                    {i.paid_at && ' · El pago anterior queda excluido de los saldos.'}
+                  </p>
+                )}
+                <div className="toolbar">
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
                       className="text-link"
-                      onClick={() =>
-                        open({
-                          kind: 'attach',
-                          folder: 'invoices',
-                          version: i.version,
-                          id: i.id,
-                          label: 'Adjuntar factura · Cuota ' + i.installment_number,
-                        })
-                      }
+                      onClick={() => open({ kind: 'invoice', id: i.id })}
                     >
-                      Adjuntar archivo
+                      Editar factura
                     </button>
-                  )}
+                    {i.pdf_path ? (
+                      <DownloadButton
+                        name={
+                          'Folio-' + i.project.sheet + '_Factura-' + (i.sii_number ?? 'Borrador')
+                        }
+                        path={i.pdf_path}
+                        folder="invoices"
+                      />
+                    ) : (
+                      <button
+                        className="text-link"
+                        onClick={() =>
+                          open({
+                            kind: 'attach',
+                            folder: 'invoices',
+                            version: i.version,
+                            id: i.id,
+                            label:
+                              'Adjuntar factura · ' +
+                              paymentLabel(i.project.payment_modality, i.installment_number),
+                          })
+                        }
+                      >
+                        Adjuntar archivo
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {canDelete(i) && (
+                      <button
+                        className="text-link text-error"
+                        onClick={() => open({ kind: 'deleteInvoice', id: i.id })}
+                      >
+                        Eliminar factura
+                      </button>
+                    )}
+                    {!i.is_draft && i.status !== 'CANCELLED' && (
+                      <button
+                        className="text-link text-error"
+                        onClick={() => open({ kind: 'cancel', id: i.id })}
+                      >
+                        Anular con nota de crédito
+                      </button>
+                    )}
+                    {i.status === 'PAID' && (
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => open({ kind: 'reverse', id: i.id })}
+                      >
+                        Corregir pago
+                      </button>
+                    )}
+                    {!i.is_draft && i.status === 'PENDING' && (
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => open({ kind: 'pay', id: i.id })}
+                      >
+                        Registrar pago
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {canDelete(i) && (
-                    <button
-                      className="text-link text-error"
-                      onClick={() => open({ kind: 'deleteInvoice', id: i.id })}
-                    >
-                      Eliminar factura
-                    </button>
-                  )}
-                  {!i.is_draft && i.status !== 'CANCELLED' && (
-                    <button
-                      className="text-link text-error"
-                      onClick={() => open({ kind: 'cancel', id: i.id })}
-                    >
-                      Anular con nota de crédito
-                    </button>
-                  )}
-                  {i.status === 'PAID' && (
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => open({ kind: 'reverse', id: i.id })}
-                    >
-                      Corregir pago
-                    </button>
-                  )}
-                  {!i.is_draft && i.status === 'PENDING' && (
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => open({ kind: 'pay', id: i.id })}
-                    >
-                      Registrar pago
-                    </button>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
           <Pager {...list.data.meta} move={setOffset} />
         </>
       )}

@@ -1,43 +1,47 @@
-@import "tailwindcss";
-@import "./App.css";
+@import 'tailwindcss';
+@import './App.css';
 
 @font-face {
-  font-family: "Hanken Grotesk";
+  font-family: 'Hanken Grotesk';
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2')
+    format('woff2');
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 100 800;
   font-display: swap;
-  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2');
 }
 
 @theme {
-  --font-sans: "Hanken Grotesk", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: 'Hanken Grotesk', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
   --color-primary: #246347;
   --color-primary-hover: #34795a;
-  --color-surface: #f7f8f5;
+  --color-surface: #f6f8f7;
   --color-card: #fff;
   --color-sidebar: #eef2ed;
   --color-soft: #e6ece5;
   --color-selected: #dde6dd;
   --color-ink: #202d24;
-  --color-muted: #506056;
+  --color-muted: #46574e;
   --color-line: #c9d3c9;
   --color-error: #a33a33;
   --color-error-bg: #f6ddd8;
   --color-warning: #77561d;
   --color-warning-bg: #f6e9cf;
-  --text-caption: 0.6875rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-caption: 0.75rem;
   --text-caption--line-height: 0.875rem;
-  --text-body: 0.8125rem;
-  --text-body--line-height: 1.125rem;
+  --text-body: 0.90625rem;
+  --text-body--line-height: 1.3125rem;
 }
 
 @layer base {

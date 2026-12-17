@@ -1,3 +1,5 @@
+import { PdfImport } from '../components/projects/PdfImport';
+import { extractBudget } from '../utils/extract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
@@ -18,17 +20,19 @@ import {
 } from '../api/projects';
 import { ClientDialog } from '../components/clients/ClientDialog';
 import { BudgetEditor } from '../components/projects/BudgetEditor';
-import { DocumentPicker } from '../components/projects/Documents';
+import { DocumentPicker, ReviewLayout } from '../components/projects/Documents';
 import {
   PaymentSection,
   ProjectGeneral,
   ProjectReview,
 } from '../components/projects/ProjectSections';
 import {
+  recalculate,
   initialDraft,
   projectChanges,
   projectInput,
   validateBudget,
+  paymentIssue,
   validateGeneral,
   type ProjectDraft,
 } from '../components/projects/budget';
@@ -63,7 +67,22 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
   const [file, setFile] = useFormState<File | undefined>('file', undefined);
   const [error, setError] = useState('');
   const [saved, setSaved] = useFormState<Project | undefined>('saved', undefined);
+  const [start, setStart] = useFormState<'manual' | 'pdf' | 'failed' | null>(
+    'project-start',
+    opened ? 'manual' : null,
+  );
+  const [addOrder, setAddOrder] = useFormState('add-order', false);
   const locked = !!existing?.invoices.some((invoice) => invoice.status !== 'CANCELLED');
+  // Legacy projects may have only a lump sum. Require itemization on budget edits.
+  const legacyUnchanged =
+    !!existing &&
+    JSON.stringify(initial.details) === JSON.stringify(draft.details) &&
+    initial.total_net === draft.total_net &&
+    initial.general_expenses === draft.general_expenses &&
+    initial.utilities === draft.utilities &&
+    initial.total_cost === draft.total_cost;
+  const budgetIssue = legacyUnchanged ? undefined : validateBudget(draft);
+  const planIssue = paymentIssue(draft);
   const dirty = JSON.stringify(initial) !== JSON.stringify(draft);
   const title = existing ? `Editar folio #${existing.sheet}` : 'Crear nuevo folio de proyecto';
 
@@ -95,7 +114,10 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
       leave();
       navigate(`/folios/detalle/${project.id}`, {
         replace: true,
-        state: { notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.' },
+        state: {
+          addOrder,
+          notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.',
+        },
       });
     },
     onError: (error) => {
@@ -120,9 +142,35 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
   );
 
   function change(patch: Partial<ProjectDraft>) {
-    setDraft((old) => ({ ...old, ...patch }));
+    setDraft((old) => {
+      const next = { ...old, ...patch };
+      if (patch.client && patch.client.id !== old.client?.id) {
+        next.assignee = '';
+        next.assignee_email = '';
+      }
+      return patch.details !== undefined ||
+        patch.percent !== undefined ||
+        patch.general_expenses !== undefined
+        ? recalculate(next)
+        : next;
+    });
     setError('');
     save.reset();
+  }
+  function focusIssue(message: string) {
+    setError(message);
+    requestAnimationFrame(() => {
+      const form = document.querySelector<HTMLFormElement>('dialog[open] form');
+      const field =
+        message.includes('cliente') && !draft.client
+          ? form?.querySelector<HTMLElement>('input[type=search], input[placeholder*="Buscar"]')
+          : message.includes('Agrega al menos')
+            ? form?.querySelector<HTMLElement>('[data-add-item]')
+            : form?.querySelector<HTMLElement>(
+                ':is(input,textarea,select):invalid:not(:disabled),[aria-invalid="true"]',
+              );
+      field?.focus();
+    });
   }
   function switchTab(index: number) {
     if (saved || save.isPending) return;
@@ -130,16 +178,21 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
       const general = validateGeneral(draft);
       if (general) {
         setActive(0);
-        setError(general);
+        focusIssue(general);
         return;
       }
       if (index > 1) {
-        const budget = validateBudget(draft);
+        const budget = budgetIssue;
         if (budget) {
           setActive(1);
-          setError(budget);
+          focusIssue(budget);
           return;
         }
+      }
+      if (index > 2 && planIssue) {
+        setActive(2);
+        focusIssue(planIssue);
+        return;
       }
     }
     setActive(index);
@@ -158,15 +211,15 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
         (el) => el instanceof HTMLInputElement && el.validity.badInput,
       )
     )
-      return setError('Revisa la fecha comercial.');
+      return setError('Revisa las fechas ingresadas.');
     if (active !== 3) {
       switchTab(active + 1);
       return;
     }
     if ((saved && !file) || review === 'blocked') return;
-    if (!saved && (validateGeneral(draft) || validateBudget(draft))) {
-      setActive(validateGeneral(draft) ? 0 : 1);
-      return setError(validateGeneral(draft) || validateBudget(draft) || '');
+    if (!saved && (validateGeneral(draft) || budgetIssue || planIssue)) {
+      setActive(validateGeneral(draft) ? 0 : budgetIssue ? 1 : 2);
+      return setError(validateGeneral(draft) || budgetIssue || planIssue || '');
     }
     if (
       uncertain &&
@@ -185,18 +238,22 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
       setError(documentError(file));
       return;
     }
+    if (
+      !saved &&
+      draft.status === 'PAID' &&
+      (!existing?.progress.can_close || Number(draft.total_net) !== existing.total_net)
+    ) {
+      return setError(
+        'Para cerrar, todas las facturas emitidas deben estar pagadas, con PDF y sumar el presupuesto con IVA. Revisa la ficha.',
+      );
+    }
     if (!saved && existing) {
       const changes = projectChanges(initial, projectInput(draft));
-      if (!Object.keys(changes).length && !file) {
+      if (!Object.keys(changes).length && !file && !addOrder) {
         setError('No hay cambios para guardar.');
         return;
       }
       if (changes.status && !window.confirm('¿Confirmas el cambio de estado del folio?')) return;
-      if (
-        changes.details?.length === 0 &&
-        !window.confirm('Se eliminarán todas las partidas del presupuesto. ¿Continuar?')
-      )
-        return;
     }
     if (
       file &&
@@ -208,18 +265,45 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
     save.mutate();
   }
 
+  if (!start)
+    return (
+      <PdfImport
+        label="presupuesto"
+        cancel={close}
+        start={(selected, failed) => {
+          setFile(selected);
+          setStart(!selected ? 'manual' : failed ? 'failed' : 'pdf');
+        }}
+        apply={(pages) => {
+          const parsed = extractBudget(pages);
+          if (!parsed.details.length && !parsed.sheet && !parsed.title) throw Error();
+          const { total_cost, general_expenses, utilities, total_net } = parsed;
+          // Some documents combine the two components on one line.
+          change({
+            ...parsed,
+            general_expenses: general_expenses || (utilities ? '0' : ''),
+            utilities: utilities || (general_expenses ? '0' : ''),
+            percent: null,
+            source: { total_cost, general_expenses, utilities, total_net },
+          });
+        }}
+      />
+    );
+  const missing = [
+    !draft.client && 'cliente',
+    !draft.sheet && 'folio',
+    !draft.title && 'título',
+    !draft.date && 'fecha',
+    !!budgetIssue && 'presupuesto',
+  ].filter(Boolean);
   return (
     <>
       <Dialog
         label={title}
         onDismiss={close}
-        className="dialog-panel max-w-[1040px] overflow-hidden md:top-8 md:left-64 md:max-h-[calc(100dvh-4rem)] md:w-[calc(100%-17.5rem)]"
+        className="dialog-panel max-w-[1040px] overflow-hidden md:w-[calc(100%-3rem)]"
       >
-        <form
-          className="flex max-h-[93dvh] flex-col md:max-h-[calc(100dvh-4.25rem)]"
-          onSubmit={submit}
-          noValidate
-        >
+        <form className="flex max-h-[93dvh] flex-col md:max-h-[94dvh]" onSubmit={submit} noValidate>
           <header className="form-bar shrink-0 border-b bg-soft">
             <h1 className="section-title">
               <span className="rounded bg-primary p-1 text-card">
@@ -252,17 +336,32 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                 className="flex items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-xs font-semibold whitespace-nowrap text-muted hover:bg-soft aria-pressed:border-primary aria-pressed:text-primary"
                 onClick={() => switchTab(index)}
               >
-                <Icon size={16} aria-hidden />
+                {index < active ? (
+                  <span className="font-bold text-primary" aria-hidden>
+                    ✓
+                  </span>
+                ) : (
+                  <Icon size={16} aria-hidden />
+                )}
                 {index + 1}. <span className="hidden lg:inline">{label}</span>
                 <span className="lg:hidden">{short}</span>
               </button>
             ))}
           </div>
-          <div key={active} className="min-h-0 overflow-y-auto">
+          <ReviewLayout section={active} file={file} failed={start === 'failed'}>
             <fieldset
               disabled={save.isPending || review === 'blocked'}
               className="min-h-60 min-w-0 space-y-4 p-4"
             >
+              {active === 0 && start === 'pdf' && (
+                <p role="status" className="rounded-lg bg-soft px-3 py-2 text-sm">
+                  Revisa los datos y completa lo que falta. Partidas detectadas ·{' '}
+                  {draft.details.filter((d) => !d.heading).length}.{' '}
+                  {missing.length > 0 && (
+                    <strong>Pendiente de revisar · {missing.join(', ')}</strong>
+                  )}
+                </p>
+              )}
               {active === 0 && (
                 <ProjectGeneral
                   key={draft.client?.id}
@@ -274,7 +373,19 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                 />
               )}
               {active === 1 && <BudgetEditor draft={draft} change={change} />}
-              {active === 2 && <PaymentSection draft={draft} change={change} locked={locked} />}
+              {active === 2 && (
+                <PaymentSection
+                  historicalThird={
+                    draft.payment_modality === 'DOWN_PAYMENT' &&
+                    !!existing?.invoices.some(
+                      (i) => i.status !== 'CANCELLED' && i.installment_number === 3,
+                    )
+                  }
+                  draft={draft}
+                  change={change}
+                  locked={locked}
+                />
+              )}
               {active === 3 && (
                 <>
                   {saved && !save.isPending && (
@@ -283,12 +394,29 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                       Puedes reintentar solo la carga o elegir otro archivo.
                     </p>
                   )}
+                  {!saved && (!existing || draft.status === 'COMPLETED') && (
+                    <label className="block font-medium">
+                      ¿Existe una orden de compra?
+                      <select
+                        className="field mt-1"
+                        value={addOrder ? 'yes' : 'no'}
+                        onChange={(e) => setAddOrder(e.target.value === 'yes')}
+                      >
+                        <option value="no">No o ya está registrada</option>
+                        <option value="yes">Sí, adjuntar al guardar el folio</option>
+                      </select>
+                    </label>
+                  )}
+                  {draft.status === 'COMPLETED' && !existing?.progress.issued && (
+                    <p className="notice">Se recordará emitir la factura hasta que la registres.</p>
+                  )}
                   <div className="grid gap-4 lg:grid-cols-2">
                     <DocumentPicker
                       path={(saved ?? existing)?.pdf_path}
                       file={file}
                       onChange={(selected) => {
                         setFile(selected);
+                        setStart('manual');
                         setError(selected ? documentError(selected) : '');
                         save.reset();
                       }}
@@ -298,7 +426,7 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                 </>
               )}
             </fieldset>
-          </div>
+          </ReviewLayout>
           {review === 'blocked' && (
             <VersionReview
               reload={async () => {

@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { erpApi } from '../../api/erpApi';
 import { Building2, CalendarDays, CreditCard, Search, UserPlus, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -10,7 +12,15 @@ import { ClientList } from '../clients/ClientList';
 import { formatRut } from '../clients/rut';
 import { dueDate, money } from '../dashboard/format';
 import { Field } from '../ui/Field';
-import type { ProjectDraft } from './budget';
+import { Pesos } from '../ui/Pesos';
+import {
+  paymentRows,
+  paymentLabel,
+  editPayment,
+  paymentIssue,
+  withVat,
+  type ProjectDraft,
+} from './budget';
 
 interface Props {
   draft: ProjectDraft;
@@ -25,6 +35,17 @@ export function ProjectGeneral({
   editing,
   onCreateClient,
 }: Props & { editing: boolean; onCreateClient: () => void }) {
+  const contacts = useQuery({
+    queryKey: ['projects', 'contacts', draft.client?.id],
+    enabled: !!draft.client,
+    queryFn: async ({ signal }) =>
+      (
+        await erpApi.get<{ assignee: string; assignee_email: string | null }[]>(
+          '/projects/contacts/' + draft.client?.id,
+          { signal },
+        )
+      ).data,
+  });
   const [choosing, setChoosing] = useState(!draft.client);
   return (
     <>
@@ -105,7 +126,7 @@ export function ProjectGeneral({
               onChange={(e) => change({ status: e.target.value as ProjectStatus })}
             >
               {Object.entries(projectStatuses).map(([id, name]) => (
-                <option key={id} value={id}>
+                <option key={id} value={id} disabled={id === 'PAID' && !editing}>
                   {name}
                 </option>
               ))}
@@ -127,7 +148,46 @@ export function ProjectGeneral({
             />
           </div>
           <Field
-            label="Responsable (opcional)"
+            label="Presupuesto realizado por"
+            maxLength={200}
+            value={draft.prepared_by}
+            onChange={(e) => change({ prepared_by: e.target.value })}
+          />
+          {!!contacts.data?.length && (
+            <label>
+              Responsables anteriores
+              <select
+                className="field mt-1.5"
+                value=""
+                onChange={(e) => {
+                  const person = contacts.data[Number(e.target.value)];
+                  if (person)
+                    change({
+                      assignee: person.assignee,
+                      assignee_email: person.assignee_email ?? '',
+                    });
+                }}
+              >
+                <option value="" disabled>
+                  Elegir o ingresar uno nuevo
+                </option>
+                {contacts.data.map((p, i) => (
+                  <option value={i} key={i}>
+                    {p.assignee} · {p.assignee_email || 'Sin correo'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Field
+            label="Correo del responsable"
+            type="email"
+            maxLength={254}
+            value={draft.assignee_email}
+            onChange={(e) => change({ assignee_email: e.target.value })}
+          />
+          <Field
+            label="Responsable del cliente (opcional)"
             value={draft.assignee}
             onChange={(e) => change({ assignee: e.target.value })}
           />
@@ -137,9 +197,19 @@ export function ProjectGeneral({
   );
 }
 
-export function PaymentSection({ draft, change, locked }: Props) {
+export function PaymentSection({
+  draft,
+  change,
+  locked,
+  historicalThird,
+}: Props & { historicalThird: boolean }) {
+  const rows = paymentRows(draft);
+  const gross = withVat(Number(draft.total_net));
+  const mode = draft.payment_modality;
+  const percentage = draft.advanceRate !== undefined;
+  const issue = paymentIssue(draft);
   return (
-    <fieldset className="min-w-0 space-y-3" disabled={locked}>
+    <fieldset className="min-w-0 space-y-3">
       <legend className="section-title">
         <CreditCard size={18} className="text-primary" />
         Modalidad de pago
@@ -156,23 +226,151 @@ export function PaymentSection({ draft, change, locked }: Props) {
             <input
               type="radio"
               name="payment"
+              disabled={locked}
               value={id}
               className="accent-primary"
               checked={draft.payment_modality === id}
-              onChange={() => change({ payment_modality: id as PaymentMode })}
+              onChange={() =>
+                change({
+                  payment_modality: id as PaymentMode,
+                  payment_plan: undefined,
+                  adjustSecond: false,
+                  advanceRate: id === 'DOWN_PAYMENT' ? '50' : undefined,
+                })
+              }
             />
             {name}
           </label>
         ))}
       </div>
-      <p className="text-xs text-muted">
-        La modalidad queda registrada en el folio. Guardar el proyecto no genera facturas ni
-        programa cuotas.
-      </p>
       <div className="toolbar rounded bg-sidebar p-3">
-        <span>Neto presupuestado</span>
-        <strong className="font-mono text-base">{money(Number(draft.total_net))}</strong>
+        <strong>Presupuesto con IVA</strong>
+        <strong className="font-mono text-base text-primary">{money(gross)}</strong>
       </div>
+      {draft.payment_plan === null ? (
+        <div className="toolbar">
+          <p>
+            Folio histórico sin plan de pagos.
+            {historicalThird && ' Se conserva la tercera cuota ya registrada.'}
+          </p>
+          {!historicalThird && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() =>
+                change({
+                  payment_plan: undefined,
+                  advanceRate: mode === 'DOWN_PAYMENT' ? '50' : undefined,
+                })
+              }
+            >
+              Definir plan
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {mode === 'DOWN_PAYMENT' && (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block font-medium">
+                Definir el anticipo por
+                <select
+                  className="field mt-1"
+                  value={percentage ? 'rate' : 'amount'}
+                  onChange={(e) =>
+                    change({
+                      payment_plan: rows,
+                      advanceRate:
+                        e.target.value === 'rate'
+                          ? String(
+                              gross
+                                ? Math.round((Number(rows[0].amount) * 10000) / gross) / 100
+                                : 50,
+                            )
+                          : undefined,
+                    })
+                  }
+                >
+                  <option value="rate">Porcentaje del total</option>
+                  <option value="amount">Monto en pesos</option>
+                </select>
+              </label>
+              {percentage && (
+                <Field
+                  label="Anticipo (%)"
+                  inputMode="decimal"
+                  value={draft.advanceRate}
+                  onChange={(e) => change({ advanceRate: e.target.value })}
+                />
+              )}
+            </div>
+          )}
+          {mode === 'INSTALLMENTS' && (
+            <div className="toolbar">
+              <p className="text-xs text-muted">
+                Al editar una cuota se ajusta la última. Si editas la última se ajusta la segunda.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  change({ payment_plan: paymentRows(draft, true), adjustSecond: false })
+                }
+              >
+                Repartir por igual
+              </button>
+            </div>
+          )}
+          {rows.map((row, i) => {
+            const label = paymentLabel(mode, i + 1);
+            return (
+              <div
+                key={label}
+                className="grid items-center gap-3 border-b border-line pb-3 sm:grid-cols-[1fr_1fr_1.3fr]"
+              >
+                <h3 className="font-semibold">{label}</h3>
+                {mode === 'INSTALLMENTS' || (mode === 'DOWN_PAYMENT' && !i && !percentage) ? (
+                  <label className="text-xs text-muted">
+                    Monto ($)
+                    <Pesos
+                      value={row.amount}
+                      label={'Monto de ' + label}
+                      change={(amount) => change(editPayment(draft, i, amount))}
+                    />
+                  </label>
+                ) : (
+                  <strong className="font-mono text-base">
+                    {row.amount && Number.isFinite(Number(row.amount))
+                      ? money(Number(row.amount))
+                      : '—'}
+                  </strong>
+                )}
+                <Field
+                  type="date"
+                  label="Fecha prevista (opcional)"
+                  aria-label={'Fecha prevista de ' + label}
+                  value={row.expected_date}
+                  onChange={(e) =>
+                    change({
+                      payment_plan: rows.map((r, j) =>
+                        j === i ? { ...r, expected_date: e.target.value } : r,
+                      ),
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+          {issue && (
+            <p role="alert" className="text-error">
+              {issue}
+            </p>
+          )}
+        </>
+      )}
+      <p className="text-xs text-muted">
+        El plan es una previsión. Guardar el folio no genera facturas ni registra cobros.
+      </p>
     </fieldset>
   );
 }
@@ -193,9 +391,11 @@ export function ProjectReview({ draft }: { draft: ProjectDraft }) {
           ['Fecha', dueDate(draft.date)],
           ['Estado', projectStatuses[draft.status]],
           ['Modalidad', paymentModes[draft.payment_modality]],
-          ['Partidas', draft.details.length],
+          ['Partidas', draft.details.filter((row) => !row.heading).length],
           ['Lugar', draft.work_place || '—'],
           ['Responsable', draft.assignee || '—'],
+          ['Correo', draft.assignee_email || '—'],
+          ['Presupuesto realizado por', draft.prepared_by || '—'],
         ].map(([label, value]) => (
           <div key={label}>
             <dt className="eyebrow">{label}</dt>
@@ -203,12 +403,25 @@ export function ProjectReview({ draft }: { draft: ProjectDraft }) {
           </div>
         ))}
       </dl>
+      {paymentRows(draft).map((row, i) => (
+        <div key={i} className="toolbar text-xs">
+          <span>
+            {paymentLabel(draft.payment_modality, i + 1)} ·{' '}
+            {row.expected_date ? dueDate(row.expected_date) : 'Sin fecha prevista'}
+          </span>
+          <strong className="font-mono">{money(Number(row.amount))}</strong>
+        </div>
+      ))}
       <div className="toolbar border-t border-line pt-3 font-semibold text-primary">
         <span className="inline-flex items-center gap-1">
           <Wallet size={16} />
-          Total neto
+          Total neto sin IVA
         </span>
         <span className="font-mono text-base">{money(Number(draft.total_net))}</span>
+      </div>
+      <div className="toolbar font-semibold text-primary">
+        <span>Total con IVA</span>
+        <span className="font-mono text-base">{money(withVat(Number(draft.total_net)))}</span>
       </div>
     </section>
   );

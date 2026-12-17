@@ -55,7 +55,8 @@ export function FinanceDialog({
     );
   }
   if (!id && kind === 'purchase') return <PurchaseDialog project={project} {...events} />;
-  if (!id && kind === 'invoice') return <InvoiceDialog project={project} {...events} />;
+  if (!id && kind === 'invoice')
+    return <InvoiceDialog project={project} installment={operation.installment} {...events} />;
   const record = query.data;
   if (!record)
     return (

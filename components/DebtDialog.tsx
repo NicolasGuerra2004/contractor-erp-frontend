@@ -1,8 +1,10 @@
 import { serviceIcons } from './debts/serviceIcons';
 import { createDebt, updateDebt, deleteDebt } from '../api/debts';
 import { useFormState } from '../context/sessionDraft';
-import { serviceNames, type Debt } from '../types/debt.types';
+import { Pesos } from './ui/Pesos';
+import { recurrences, type Recurrence, serviceNames, type Debt } from '../types/debt.types';
 import { civilDate, santiagoToday } from '../utils/values';
+import { PeriodSelector } from './dashboard/PeriodSelector';
 import { money, periodLabel, dueDate } from './dashboard/format';
 import {
   debtError,
@@ -54,7 +56,7 @@ function Payment({ debt, ...events }: Events & { debt: Debt }) {
       }
       success={
         reverse
-          ? 'La obligación volvió a quedar pendiente.'
+          ? 'La cuenta volvió a quedar pendiente.'
           : debt.is_paid
             ? 'Pago corregido.'
             : 'Pago registrado.'
@@ -119,7 +121,7 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
     original?.is_paid && !draft.is_paid
       ? '¿Confirmas que el gasto vuelve a quedar pendiente? Se borrará la fecha de pago.'
       : original?.is_paid
-        ? '¿Confirmas los cambios en esta obligación pagada?'
+        ? '¿Confirmas los cambios en esta cuenta pagada?'
         : draft.is_paid
           ? '¿Confirmas que se pagó el monto completo?'
           : undefined;
@@ -128,14 +130,14 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
       {...events}
       title={
         original
-          ? 'Editar obligación'
+          ? 'Editar cuenta'
           : action.kind === 'copy'
-            ? 'Nuevo período del servicio'
-            : 'Registrar obligación mensual'
+            ? 'Registrar cuenta mensual'
+            : 'Nueva cuenta'
       }
-      submitLabel={original ? 'Guardar cambios' : 'Guardar obligación'}
+      submitLabel={original ? 'Guardar cambios' : 'Guardar cuenta'}
       success={
-        (original ? 'Obligación actualizada.' : 'Obligación registrada.') +
+        (original ? 'Cuenta actualizada.' : 'Cuenta registrada.') +
         (validPeriod(draft.period)
           ? ' Período de ' + periodLabel(draft.period).toLowerCase() + '.'
           : '')
@@ -149,6 +151,36 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
         return original ? updateDebt(original, debtPatch(original, input)) : createDebt(input);
       }}
     >
+      <fieldset className="space-y-1">
+        <legend className="eyebrow">Tipo de cuenta</legend>
+        <div className="flex gap-2">
+          {(Object.keys(recurrences) as Recurrence[]).map((recurrence) => (
+            <label
+              key={recurrence}
+              className="flex flex-1 cursor-pointer items-center gap-2 rounded border border-line p-2 font-semibold has-checked:border-primary has-checked:bg-soft"
+            >
+              <input
+                type="radio"
+                className="accent-primary"
+                name="recurrence"
+                checked={draft.recurrence === recurrence}
+                onChange={() =>
+                  change({
+                    recurrence,
+                    service_type: draft.service_type || (recurrence === 'ONE_TIME' ? 'OTRO' : ''),
+                  })
+                }
+              />
+              {recurrences[recurrence]}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted">
+          {draft.recurrence === 'MONTHLY'
+            ? 'Recibirás un aviso para ingresar el monto y el vencimiento del próximo mes.'
+            : 'Se recordará el vencimiento solo mientras esta cuenta siga impaga.'}
+        </p>
+      </fieldset>
       {action.kind === 'copy' && (
         <p className="rounded bg-soft p-2 text-xs text-primary">
           Referencia de {periodLabel(action.debt.period).toLowerCase()}. Completa el nuevo período,
@@ -216,22 +248,32 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
         </section>
         <section className="card space-y-2">
           <h3 className="section-title">Monto y vencimiento</h3>
-          <Field
-            label="Monto (CLP)"
-            required
-            inputMode="numeric"
-            className="font-mono"
-            value={draft.amount}
-            onChange={(e) => change({ amount: e.target.value })}
-          />
-          <Field
-            label="Período de la obligación"
-            required
-            type="month"
-            placeholder="AAAA-MM"
-            value={draft.period}
-            onChange={(e) => change({ period: e.target.value })}
-          />
+          <label className="block font-medium">
+            Monto (CLP)
+            <Pesos
+              label="Monto (CLP)"
+              value={draft.amount}
+              change={(amount) => change({ amount })}
+            />
+          </label>
+          {draft.recurrence === 'MONTHLY' ? (
+            <div className="space-y-1.5">
+              <p className="font-medium">Período de la cuenta</p>
+              <PeriodSelector
+                label="Período de la cuenta"
+                period={draft.period}
+                onChange={(period) => change({ period })}
+              />
+            </div>
+          ) : (
+            <Field
+              label="Período de la cuenta"
+              required
+              type="month"
+              value={draft.period}
+              onChange={(e) => change({ period: e.target.value })}
+            />
+          )}
           <Field
             label="Fecha de vencimiento"
             required
@@ -254,7 +296,7 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
               })
             }
           />
-          Obligación pagada
+          Esta cuenta ya está pagada
         </label>
         {draft.is_paid ? (
           <Field
@@ -278,11 +320,11 @@ export function DebtDialog({ action, ...events }: Events & { action: DebtAction 
     return (
       <RecordDialog
         {...events}
-        title="Eliminar obligación"
+        title="Eliminar cuenta"
         danger
         compact
         submitLabel="Eliminar definitivamente"
-        success="Obligación eliminada."
+        success="Cuenta eliminada."
         dirty={false}
         save={() => deleteDebt(action.debt)}
       >

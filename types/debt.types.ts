@@ -10,7 +10,11 @@ export const serviceNames = {
 } as const;
 export type ServiceType = keyof typeof serviceNames;
 
+export const recurrences = { MONTHLY: 'Mensual', ONE_TIME: 'Pago único' } as const;
+export type Recurrence = keyof typeof recurrences;
+
 export interface DebtInput {
+  recurrence: Recurrence;
   service_type: ServiceType;
   provider: string | null;
   account_number: string | null;

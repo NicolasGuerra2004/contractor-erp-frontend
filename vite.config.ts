@@ -1,9 +1,34 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  build: { outDir: process.env.ERP_BUILD_DIR || 'dist' },
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'contractor-csp',
+      apply: 'build',
+      generateBundle() {
+        const api = new URL(
+          loadEnv('production', process.cwd(), 'VITE_').VITE_API_URL ||
+            'http://localhost:3000/api/v1',
+        );
+        this.emitFile({
+          type: 'asset',
+          fileName: '_headers',
+          source: `/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' ${api.origin}; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/updates/latest.json
+  Cache-Control: no-store
+`,
+        });
+      },
+    },
+  ],
   server: {
     port: 5173,
     strictPort: true,

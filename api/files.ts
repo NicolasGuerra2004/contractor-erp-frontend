@@ -50,18 +50,58 @@ export async function uploadDocument(
   return data;
 }
 
-export async function downloadDocument(path: string, folder: FileFolder = 'projects') {
+export type DocumentFolder = FileFolder | 'orders';
+export async function readDocument(path: string, folder: DocumentFolder = 'projects') {
   const name = path.split('/').at(-1);
   if (!name || name === '.' || name === '..') throw new Error('Documento inválido');
   const { data } = await erpApi.get<Blob>(`/files/${folder}/${encodeURIComponent(name)}`, {
     responseType: 'blob',
   });
+  if (
+    !data.size ||
+    data.size > 10 * 1024 * 1024 ||
+    !['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(data.type)
+  )
+    throw new Error('Formato de documento inválido');
+  return { data, name };
+}
+
+export function downloadName(stem: string, mime: string) {
+  const extension = (
+    {
+      'application/pdf': 'pdf',
+      'image/jpeg': 'jpg',
+      'image/webp': 'webp',
+      'image/png': 'png',
+    } as Record<string, string>
+  )[mime];
+  let safe = stem.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 110);
+  if (!safe || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(safe)) safe = 'Documento';
+  return safe + '.' + extension;
+}
+
+export async function downloadDocument(
+  path: string,
+  folder: DocumentFolder = 'projects',
+  stem?: string,
+) {
+  const { data } = await readDocument(path, folder);
+  const name = downloadName(stem ?? 'Documento', data.type);
+  if ('__TAURI_INTERNALS__' in window) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('save_document', new Uint8Array(await data.arrayBuffer()), {
+      headers: { 'x-document-name': name },
+    });
+    return;
+  }
   const url = URL.createObjectURL(data);
   try {
     const link = document.createElement('a');
     link.href = url;
     link.download = name;
+    document.body.append(link);
     link.click();
+    link.remove();
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

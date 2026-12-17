@@ -2,13 +2,18 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ChevronDown, History, Wallet, X } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { debtsQuery, pendingQuery } from '../api/debts';
+import { ServiceHistory } from '../components/debts/ServiceHistory';
+import { debtsQuery } from '../api/debts';
 import { DebtDialog } from '../components/DebtDialog';
 import { PeriodSelector } from '../components/dashboard/PeriodSelector';
 import { currentPeriod, money, quantity, periodLabel } from '../components/dashboard/format';
 import { DebtControls, DebtTable, TypeFilter } from '../components/debts/DebtTable';
 import {
   defaults,
+  byStatus,
+  groupServices,
+  serviceKey,
+  missingMonthly,
   filterDebts,
   orders,
   summarize,
@@ -21,7 +26,7 @@ import { useDebtActions } from '../components/debts/useDebtActions';
 import { SearchField } from '../components/ui/ModuleParts';
 import { QueryFeedback } from '../components/ui/QueryFeedback';
 import { useFormState } from '../context/sessionDraft';
-import type { Debt } from '../types/debt.types';
+import { recurrences, serviceNames, type Debt } from '../types/debt.types';
 import { santiagoToday } from '../utils/values';
 
 interface SectionProps {
@@ -31,17 +36,34 @@ interface SectionProps {
   open: OpenDebt;
 }
 
-function Monthly({ rows, period, today, open }: SectionProps) {
-  const [filters, setFilters] = useState<Filters>(defaults);
+function Accounts({
+  rows,
+  period,
+  today,
+  open,
+  history,
+  pending,
+  focus,
+}: SectionProps & { focus?: string; history: (d: Debt) => void; pending: boolean }) {
+  const [filters, setFilters] = useState<Filters>({
+    ...defaults,
+    status: pending ? 'Pendientes' : 'Todas',
+  });
   const [offset, move] = useState(0);
   const summary = summarize(rows, today);
   const percent = summary.total ? (100 * summary.paid) / summary.total : 0;
-  const filtered = filterDebts(rows, filters, today);
+  const matching = filterDebts(
+    focus ? rows.filter((d) => d.id === focus) : rows,
+    { ...filters, status: 'Todas' },
+    today,
+  );
+  const filtered = byStatus(matching, filters.status, today);
+  const countsByStatus = summarize(matching, today);
   const counts = {
-    Todas: rows.length,
-    Pendientes: summary.pendingCount,
-    Vencidas: summary.overdueCount,
-    Pagadas: summary.paidCount,
+    Todas: matching.length,
+    Pendientes: countsByStatus.pendingCount,
+    Vencidas: countsByStatus.overdueCount,
+    Pagadas: countsByStatus.paidCount,
   };
   function change(patch: Partial<Filters>) {
     setFilters((prev) => ({ ...prev, ...patch }));
@@ -57,7 +79,7 @@ function Monthly({ rows, period, today, open }: SectionProps) {
                 <Wallet size={22} />
               </span>
               <div>
-                <h2 className="eyebrow">Monto del período</h2>
+                <h2 className="eyebrow">{period ? 'Monto del período' : 'Todos los períodos'}</h2>
                 <strong className="font-mono text-xl tracking-tight text-primary">
                   {money(summary.total)}
                 </strong>{' '}
@@ -94,8 +116,8 @@ function Monthly({ rows, period, today, open }: SectionProps) {
             </div>
             <div className="toolbar text-xs text-muted">
               <span>
-                {quantity(rows.length, 'obligación', 'obligaciones')} de{' '}
-                {periodLabel(period).toLowerCase()}
+                {quantity(rows.length, 'cuenta', 'cuentas')} de{' '}
+                {period ? periodLabel(period).toLowerCase() : 'todos los períodos'}
               </span>
               {summary.total > 0 && (
                 <strong className="text-primary">
@@ -153,6 +175,19 @@ function Monthly({ rows, period, today, open }: SectionProps) {
         </div>
         <div className="toolbar">
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="field h-8 w-auto max-w-full text-xs"
+              aria-label="Filtrar por tipo de cuenta"
+              value={filters.recurrence}
+              onChange={(e) => change({ recurrence: e.target.value as Filters['recurrence'] })}
+            >
+              <option value="">Todos los tipos</option>
+              {Object.entries(recurrences).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <TypeFilter type={filters.type} change={(type) => change({ type })} />
             <select
               className="field h-8 w-auto max-w-full text-xs"
@@ -177,13 +212,14 @@ function Monthly({ rows, period, today, open }: SectionProps) {
           </p>
         </div>
         <DebtTable
-          title="Gastos fijos del período"
+          title="Gastos y cuentas por pagar"
+          history={history}
           rows={filtered}
           today={today}
           open={open}
           offset={offset}
           move={move}
-          empty={!rows.length ? 'Sin obligaciones registradas para este período.' : undefined}
+          empty={!rows.length ? 'Sin cuentas registradas para este período.' : undefined}
         />
       </section>
     </>
@@ -216,7 +252,7 @@ function Previous({ rows, period, open, today }: SectionProps) {
       </p>
       {expanded && (
         <DebtTable
-          title="Obligaciones anteriores"
+          title="Cuentas anteriores"
           rows={previous}
           open={open}
           today={today}
@@ -228,73 +264,161 @@ function Previous({ rows, period, open, today }: SectionProps) {
 }
 
 export function FixedExpensesPage() {
-  const { state } = useLocation();
+  const location = useLocation();
+  return <Expenses key={location.key} />;
+}
+
+function Expenses() {
+  const { state, search } = useLocation();
+  const pending = new URLSearchParams(search).has('pendientes');
+  const current = currentPeriod();
   const [period, setPeriod] = useFormState('expense-period', () =>
-    typeof state?.period === 'string' && validPeriod(state.period)
-      ? String(state.period)
-      : currentPeriod(),
+    typeof state?.period === 'string' && validPeriod(state.period) ? String(state.period) : current,
   );
+  const [all, showAll] = useState(pending);
+  const [key, setKey] = useState('');
+  const [focus, setFocus] = useState<string | undefined>(state?.accountId);
   const today = santiagoToday();
-  const monthly = useQuery(debtsQuery(period));
-  const pending = useQuery(pendingQuery);
+  const query = useQuery(debtsQuery());
   const { action, open, close, done, notice } = useDebtActions();
+  const rows = query.data ?? [];
+  const groups = groupServices(rows);
+  const selected = groups.find((g) => g.key === key);
+  const missing = !all && period === current ? missingMonthly(groups, period) : [];
+  const accounts = all ? rows : rows.filter((d) => d.period === period);
+  const focused = accounts.find((d) => d.id === focus);
+  const openAccount: OpenDebt = (next) =>
+    open(
+      next.kind === 'copy'
+        ? { ...next, period: !all && period !== next.debt.period ? period : current }
+        : next,
+    );
+
   return (
     <div className="page wrap-anywhere">
       <header className="toolbar">
         <div>
           <h1 className="text-[1.75rem] leading-9 font-semibold tracking-tight">
-            Gastos fijos mensuales
+            Gastos y cuentas por pagar
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Los importes corresponden al período de la obligación, aunque se pague en otro mes.
+            Cada cuenta se suma en su período, aunque se pague en otro mes.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <PeriodSelector label="Período de gastos" period={period} onChange={setPeriod} />
-          <DebtControls
-            label="Nueva cuenta fija"
-            busy={monthly.isFetching || pending.isFetching}
-            refresh={() => {
-              void monthly.refetch();
-              void pending.refetch();
-            }}
-            add={() => open({ kind: 'new', period })}
-          />
-        </div>
+        <DebtControls
+          label="Nueva cuenta"
+          busy={query.isFetching}
+          refresh={() => void query.refetch()}
+          add={() => open({ kind: 'new', period: all ? current : period })}
+        />
       </header>
+      <div className="flex flex-wrap items-center gap-3">
+        <PeriodSelector
+          label="Período de gastos"
+          period={period}
+          onChange={(value) => {
+            setPeriod(value);
+            showAll(false);
+            setFocus(undefined);
+          }}
+        />
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="accent-primary"
+            checked={all}
+            onChange={(e) => {
+              showAll(e.target.checked);
+              setFocus(undefined);
+            }}
+          />
+          Todos los períodos
+        </label>
+      </div>
       {notice && (
         <p role="status" className="rounded bg-soft px-3 py-2 text-primary">
           {notice}
         </p>
       )}
-      {!monthly.data || monthly.error ? (
+      {!query.data || query.error ? (
         <div className="card">
-          <QueryFeedback
-            error={monthly.isFetching ? null : monthly.error}
-            retry={monthly.refetch}
-          />
+          <QueryFeedback error={query.isFetching ? null : query.error} retry={query.refetch} />
         </div>
       ) : (
-        <Monthly key={period} rows={monthly.data} period={period} today={today} open={open} />
-      )}
-      {!pending.data || pending.error ? (
-        <section className="card">
-          <h2 className="section-title">Pendientes de períodos anteriores</h2>
-          <QueryFeedback
-            error={pending.isFetching ? null : pending.error}
-            retry={pending.refetch}
+        <>
+          {missing.length > 0 && (
+            <section className="card space-y-2">
+              <h2 className="section-title">
+                <CalendarClock size={18} /> Pendientes de registrar este mes ({missing.length})
+              </h2>
+              <p className="text-xs text-muted">
+                Servicios del mes anterior. Se suman al total solo cuando guardas la cuenta.
+              </p>
+              {missing.map((d) => (
+                <div className="toolbar border-t border-line pt-2" key={d.id}>
+                  <span>
+                    {[serviceNames[d.service_type], d.provider, d.account_number]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => openAccount({ kind: 'copy', debt: d })}
+                  >
+                    Usar datos del mes anterior
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          {focused && (
+            <div className="toolbar rounded bg-soft p-2">
+              <span>Cuenta seleccionada desde notificaciones</span>
+              <button className="text-link" onClick={() => setFocus(undefined)}>
+                Ver todas las cuentas del período
+              </button>
+            </div>
+          )}
+          <Accounts
+            key={focused?.id ?? (all ? 'all' : period)}
+            focus={focused?.id}
+            rows={accounts}
+            period={all ? '' : period}
+            today={today}
+            open={openAccount}
+            history={(d) => setKey(serviceKey(d))}
+            pending={all && pending}
           />
-        </section>
-      ) : (
-        <Previous
-          key={'previous-' + period}
-          rows={pending.data}
-          period={period}
-          today={today}
-          open={open}
+          {!all && !focused && (
+            <Previous
+              key={'previous-' + period}
+              rows={rows.filter((d) => !d.is_paid)}
+              period={period}
+              today={today}
+              open={openAccount}
+            />
+          )}
+          {selected && !action && (
+            <ServiceHistory
+              group={selected}
+              today={today}
+              open={openAccount}
+              close={() => setKey('')}
+            />
+          )}
+        </>
+      )}
+      {action && (
+        <DebtDialog
+          action={action}
+          close={close}
+          done={(message) => {
+            setKey('');
+            setFocus(undefined);
+            done(message);
+          }}
         />
       )}
-      {action && <DebtDialog action={action} close={close} done={done} />}
     </div>
   );
 }

@@ -62,13 +62,14 @@ test('cantidades decimales con punto o coma y redondeo de pesos', () => {
     assert.equal(itemTotal({ ...item, unit_price }), null);
 });
 
-test('presupuesto simple y cuadratura independiente de la suma de partidas', () => {
-  assert.equal(validateBudget(draft), undefined);
+test('presupuesto exige partidas y cuadratura exacta', () => {
+  assert.ok(validateBudget(draft));
   assert.ok(validateBudget({ ...draft, total_net: '' }));
   assert.ok(validateBudget({ ...draft, total_net: '13.8' }));
   const full = {
     ...draft,
-    total_cost: '1100000',
+    total_cost: '394583',
+    total_net: '784583',
     general_expenses: '130000',
     utilities: '260000',
     details: [item],
