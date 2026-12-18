@@ -1,7 +1,7 @@
 {
   "name": "contractor-erp-frontend",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "desktop": "node scripts/desktop.mjs",
@@ -21,6 +21,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "axios": "^1.22.0",
+    "fflate": "0.8.4",
     "lucide-react": "^1.91.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

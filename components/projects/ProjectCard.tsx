@@ -10,6 +10,7 @@ import {
   type ProjectRecord,
   type Project,
   type ProjectStatus,
+  projectFolio,
 } from '../../types/project.types';
 import { money, dueDate } from '../dashboard/format';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -52,7 +53,8 @@ export function ProjectProgress({ project }: { project: Project }) {
     <div className="text-caption text-muted">
       {p && (
         <p>
-          Por facturar {money(p.pending_invoice)} · Por cobrar {money(p.invoiced - p.paid)} con IVA
+          Por facturar {money(detail?.data?.active_closure_adjustment ? 0 : p.pending_invoice)} ·
+          Por cobrar {money(p.invoiced - p.paid)} con IVA
         </p>
       )}
       {!!p?.missing && <p className="text-warning">PDF pendientes · {p.missing}</p>}
@@ -64,12 +66,16 @@ export function ProjectProgress({ project }: { project: Project }) {
 export function ProjectState({
   project,
   detail = false,
+  completeOnly = false,
   canClose,
+  canCloseWithAdjustment = false,
   onChanged,
 }: {
   project: Project;
   detail?: boolean;
+  completeOnly?: boolean;
   canClose?: boolean;
+  canCloseWithAdjustment?: boolean;
   onChanged?: () => void;
 }) {
   const navigate = useNavigate();
@@ -86,23 +92,38 @@ export function ProjectState({
 
   return (
     <div className="flex max-w-full flex-wrap items-center gap-1">
-      <select
-        className={`min-w-0 max-w-full cursor-pointer rounded px-1.5 py-1 text-caption font-semibold ${tones[project.status]}`}
-        value={project.status}
-        aria-label={`Estado del folio ${project.sheet}`}
-        onChange={(e) => setNext(e.target.value as ProjectStatus)}
-      >
-        {Object.entries(projectStatuses).map(([key, label]) => (
-          <option key={key} value={key}>
-            {label}
-          </option>
-        ))}
-      </select>
+      {completeOnly ? (
+        <button className="text-link" onClick={() => setNext('COMPLETED')}>
+          Marcar como completado
+        </button>
+      ) : (
+        <select
+          className={`min-w-0 max-w-full cursor-pointer rounded px-1.5 py-1 text-caption font-semibold ${tones[project.status]}`}
+          value={project.status}
+          aria-label={`Estado del folio ${projectFolio(project)}`}
+          onChange={(e) => {
+            const status = e.target.value as ProjectStatus;
+            if (status === 'PAID') {
+              navigate('/folios/detalle/' + project.id, {
+                state: { requestClosure: true },
+              });
+              return;
+            }
+            setNext(status);
+          }}
+        >
+          {Object.entries(projectStatuses).map(([key, label]) => (
+            <option key={key} value={key} disabled={key === 'PAID'}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
       {!detail && (
         <details className="relative">
           <summary
             title="Más acciones"
-            aria-label={'Más acciones del folio ' + project.sheet}
+            aria-label={'Más acciones del folio ' + projectFolio(project)}
             className="cursor-pointer list-none p-1 font-bold"
           >
             •••
@@ -110,7 +131,7 @@ export function ProjectState({
           <div className="absolute right-0 z-10 w-44 rounded-md border border-line bg-card p-1 shadow-md">
             <button
               className="text-error flex items-center gap-2 p-2"
-              aria-label={`Eliminar folio ${project.sheet}`}
+              aria-label={`Eliminar folio ${projectFolio(project)}`}
               title="Eliminar folio"
               onClick={() => setNext('delete')}
             >
@@ -119,9 +140,16 @@ export function ProjectState({
           </div>
         </details>
       )}
-      {canClose && (
-        <button className="btn" onClick={() => setNext('PAID')}>
-          Cerrar como pagado
+      {canClose && !detail && (
+        <button
+          className="btn"
+          onClick={() =>
+            navigate('/folios/detalle/' + project.id, {
+              state: { requestClosure: true },
+            })
+          }
+        >
+          {canCloseWithAdjustment ? 'Cerrar con ajuste' : 'Cerrar como pagado'}
         </button>
       )}
       {action && next && (
@@ -148,7 +176,7 @@ export function ProjectState({
           }}
         >
           <p className="mb-2 font-semibold text-ink">
-            Folio #{action.original.sheet} · {action.original.title}
+            Folio {projectFolio(action.original)} · {action.original.title}
           </p>
           {next === 'delete' ? (
             '¿Eliminar el proyecto y sus partidas? Esta acción es permanente.'
@@ -195,10 +223,10 @@ export function ProjectCard({ project }: { project: Project }) {
   return (
     <article
       className="card space-y-2 p-2.5 text-xs wrap-anywhere"
-      aria-label={`Folio ${project.sheet}`}
+      aria-label={`Folio ${projectFolio(project)}`}
     >
       <div className="toolbar">
-        <span className="font-mono font-bold text-primary">FOLIO #{project.sheet}</span>
+        <span className="font-mono font-bold text-primary">FOLIO {projectFolio(project)}</span>
         <ProjectState project={project} />
       </div>
       <div className="space-y-1">

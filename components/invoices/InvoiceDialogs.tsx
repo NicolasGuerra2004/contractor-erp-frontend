@@ -1,5 +1,7 @@
 import { paymentLabel } from '../projects/budget';
 import { extractInvoice } from '../../utils/extract';
+import { projectFolio } from '../../types/project.types';
+import { isAmbiguousBaseReference, isExactInvoiceProjectMatch } from './project-selection';
 import { compactRut, validRut } from '../clients/rut';
 import { dueFrom } from '../finance/forms';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +21,8 @@ import {
   creditError,
   creditInput,
   invoiceDraft,
+  invoiceNetAmounts,
+  planAmounts,
   invoiceError,
   invoiceInput,
   type CreditDraft,
@@ -66,12 +70,13 @@ export function InvoiceDialog({
     ...invoiceDraft(project, original),
     installment_number: original?.installment_number ?? installment ?? 1,
   }));
-  const [draft, set] = useFormState('invoice', initial);
+  const [entered, set] = useFormState('invoice', initial);
   const [term, setTerm] = useFormState('invoice-days', original ? 'custom' : '30');
   const [imported, setImported] = useFormState<
     | {
         rut: string;
         customer: string;
+        warnings: string[];
         sheet: string;
         net_amount: string;
         iva_amount: string;
@@ -80,23 +85,42 @@ export function InvoiceDialog({
     | undefined
   >('invoice-import', undefined);
   const [confirmed, setConfirmed] = useFormState('invoice-confirm', '');
-  const projectId = draft.project?.id;
+  const [amountSource, setAmountSource] = useFormState<'plan' | 'manual' | 'fixed'>(
+    'invoice-source',
+    original ? 'fixed' : 'plan',
+  );
+  const projectId = entered.project?.id;
   const selected = useQuery({
     ...projectQuery(projectId ?? ''),
     enabled: !!projectId,
     staleTime: 15000,
   });
-  const sameSheet = !!draft.project && String(draft.project?.sheet) === imported?.sheet;
+  const plan = selected.data?.payment_plan;
+  const planned =
+    plan?.[entered.installment_number - 1] ??
+    (selected.data?.payment_modality === 'SINGLE_PAYMENT' && entered.installment_number === 1
+      ? {
+          amount: selected.data.total_net + Math.round((selected.data.total_net * 19) / 100),
+          expected_date: null,
+        }
+      : undefined);
+  const suggestedAmounts =
+    planned && planned.amount <= 2147483647 ? planAmounts(planned.amount) : undefined;
+  const draft =
+    amountSource === 'plan' && suggestedAmounts ? { ...entered, ...suggestedAmounts } : entered;
+  const sameSheet = !!draft.project && projectFolio(draft.project) === imported?.sheet;
   const suggestion = useQuery({
     ...projectQuery(imported?.sheet ?? ''),
-    enabled: !sameSheet && !!imported?.sheet && /^\d+$/.test(imported.sheet),
+    enabled: !sameSheet && !!imported?.sheet && /^\d+(?:-\d+)?$/.test(imported.sheet),
     staleTime: 15000,
   });
   const suggested = sameSheet ? selected.data : suggestion.data;
+  const ambiguousBase =
+    !!imported?.sheet && !!suggested && isAmbiguousBaseReference(imported.sheet, suggested);
   const match =
     imported &&
     suggested &&
-    String(suggested.sheet) === imported.sheet &&
+    isExactInvoiceProjectMatch(imported.sheet, suggested) &&
     validRut(imported.rut) &&
     compactRut(suggested.client.rut) === compactRut(imported.rut)
       ? suggested
@@ -110,7 +134,7 @@ export function InvoiceDialog({
         imported.customer.toLocaleLowerCase('es').trim() !==
           folio.data.client.name.toLocaleLowerCase('es').trim()));
   const otherSheet =
-    !!imported?.sheet && !!folio.data && String(folio.data.sheet) !== imported.sheet;
+    !!imported?.sheet && !!folio.data && projectFolio(folio.data) !== imported.sheet;
   const occupied = (n: number) =>
     folio.data?.invoices.some(
       (i) => i.id !== original?.id && i.status !== 'CANCELLED' && i.installment_number === n,
@@ -120,8 +144,6 @@ export function InvoiceDialog({
   const single = mode === 'SINGLE_PAYMENT';
   const historicalThird = original?.project.id === projectId && original?.installment_number === 3;
   const options = single ? [1] : mode === 'DOWN_PAYMENT' && !historicalThird ? [1, 2] : [1, 2, 3];
-  const plan = folio.data?.payment_plan;
-  const planned = plan?.[draft.installment_number - 1];
   const paymentChanged = !original && draft.status === 'PAID';
   function change(patch: Partial<InvoiceDraft>) {
     if (patch.project) setConfirmed('');
@@ -161,10 +183,12 @@ export function InvoiceDialog({
         original
           ? undefined
           : (page) => {
-              const { customer, rut, sheet, ...fields } = extractInvoice(page);
+              const { customer, rut, sheet, warnings, ...fields } = extractInvoice(page);
               if (!fields.sii_number && !fields.total_amount) throw Error();
+              setAmountSource('fixed');
               setImported({
                 customer,
+                warnings,
                 rut,
                 sheet,
                 net_amount: fields.net_amount,
@@ -183,9 +207,9 @@ export function InvoiceDialog({
       success={
         projectId === project?.id
           ? 'Factura guardada.'
-          : 'Factura guardada en el folio #' + draft.project?.sheet + '.'
+          : 'Factura guardada en el folio #' + (draft.project && projectFolio(draft.project)) + '.'
       }
-      dirty={JSON.stringify(draft) !== JSON.stringify(initial)}
+      dirty={JSON.stringify(entered) !== JSON.stringify(initial)}
       reload={original ? reload : undefined}
       validate={() => {
         if (!draft.project || !mode) return 'Selecciona el folio de la factura.';
@@ -226,6 +250,11 @@ export function InvoiceDialog({
         </div>
         {imported && (
           <div className="card space-y-2">
+            {!!imported.warnings?.length && (
+              <p role="alert" className="notice">
+                Lectura ambigua o inválida. Revisa {imported.warnings.join(', ')} en el original.
+              </p>
+            )}
             <p>
               Los campos leídos ayudan a buscar el folio. Al guardar se usa el cliente del folio
               confirmado y se conserva su ficha.
@@ -268,6 +297,12 @@ export function InvoiceDialog({
                 confirmar.
               </p>
             )}
+            {ambiguousBase && (
+              <p role="alert" className="notice">
+                El número base {imported.sheet} tiene presupuestos adicionales. Selecciona y
+                confirma el folio específico antes de asociar esta factura.
+              </p>
+            )}
             {suggestion.isFetching && !sameSheet ? (
               <p role="status">Buscando el folio…</p>
             ) : match ? (
@@ -287,7 +322,7 @@ export function InvoiceDialog({
                     setConfirmed(match.id);
                   }}
                 >
-                  Confirmar sugerencia #{match.sheet} · {match.client.name}
+                  Confirmar sugerencia #{projectFolio(match)} · {match.client.name}
                 </button>
               )
             ) : (
@@ -303,7 +338,7 @@ export function InvoiceDialog({
                   checked={confirmed === projectId}
                   onChange={(e) => setConfirmed(e.target.checked ? (projectId ?? '') : '')}
                 />{' '}
-                Confirmo el folio #{folio.data.sheet} de {folio.data.client.name} ·{' '}
+                Confirmo el folio {projectFolio(folio.data)} de {folio.data.client.name} ·{' '}
                 {folio.data.client.rut}
               </label>
             )}
@@ -326,8 +361,8 @@ export function InvoiceDialog({
         />
         {project && projectId && projectId !== project.id && (
           <p className="notice">
-            La factura quedará asociada al folio #{draft.project?.sheet}. Sus importes se reflejarán
-            en ese proyecto.
+            La factura quedará asociada al folio {draft.project && projectFolio(draft.project)}. Sus
+            importes se reflejarán en ese proyecto.
           </p>
         )}
       </div>
@@ -469,32 +504,28 @@ export function InvoiceDialog({
             </p>
             {draft.total_amount && Number(draft.total_amount) !== planned.amount && (
               <p className="text-warning">
-                El total de la factura difiere del plan. Verifica el documento.
+                Diferencia con el plan · {money(Number(draft.total_amount) - planned.amount)}.
+                Verifica el documento.
               </p>
             )}
           </div>
-          {!imported &&
-            !original &&
-            planned.amount <= 2147483647 &&
-            !draft.total_amount &&
-            !draft.net_amount &&
-            !draft.iva_amount && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const net = Math.round((planned.amount * 100) / 119);
-                  change({
-                    net_amount: String(net),
-                    iva_amount: String(planned.amount - net),
-                    total_amount: String(planned.amount),
-                  });
-                }}
-                title="Propone neto e IVA al 19 %. Verifica los importes del documento."
-              >
-                Usar monto previsto
-              </button>
-            )}
+          {suggestedAmounts && !cancelled && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                if (
+                  amountSource !== 'plan' &&
+                  !window.confirm('¿Reemplazar neto, IVA y total por los importes del plan?')
+                )
+                  return;
+                setAmountSource('plan');
+                change(suggestedAmounts);
+              }}
+            >
+              Restaurar importes del plan
+            </button>
+          )}
         </div>
       )}
       {!original?.sii_number && (
@@ -557,7 +588,24 @@ export function InvoiceDialog({
           )}
         </div>
       )}
-      <AmountFields value={draft} change={change} disabled={cancelled} />
+      <AmountFields
+        value={draft}
+        disabled={cancelled}
+        change={(amounts) => {
+          const fixed = amountSource === 'fixed' || amounts.iva_amount !== undefined;
+          setAmountSource(fixed ? 'fixed' : 'manual');
+          const updated =
+            amounts.net_amount !== undefined && !fixed
+              ? invoiceNetAmounts(amounts.net_amount)
+              : amounts;
+          change({
+            net_amount: draft.net_amount,
+            iva_amount: draft.iva_amount,
+            total_amount: draft.total_amount,
+            ...updated,
+          });
+        }}
+      />
       {cancelled && <CreditFields value={draft.credit} change={(credit) => change({ credit })} />}
     </RecordDialog>
   );
@@ -617,7 +665,7 @@ export function PaymentDialog({ invoice: opened, ...events }: PaymentProps) {
           invoice.installment_number,
         )}{' '}
         · {invoice.sii_number ? 'Factura N.º ' + invoice.sii_number : 'Sin número SII'} · Folio #
-        {invoice.project.sheet}
+        {projectFolio(invoice.project)}
         {invoice.project.client?.name && ' · ' + invoice.project.client.name}
       </p>
       <div className="toolbar rounded bg-sidebar p-3">
@@ -665,7 +713,7 @@ export function CreditDialog({ invoice: opened, ...events }: ActionProps) {
       save={() => updateInvoice(invoice, { status: 'CANCELLED', ...creditInput(note) })}
     >
       <p>
-        Folio #{invoice.project.sheet} ·{' '}
+        Folio {projectFolio(invoice.project)} ·{' '}
         {paymentLabel(
           invoice.project.payment_modality ?? 'INSTALLMENTS',
           invoice.installment_number,

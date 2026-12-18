@@ -8,6 +8,7 @@ import { useFormState } from '../../context/sessionDraft';
 import { formatRut } from '../clients/rut';
 import { money, dueDate, quantity } from '../dashboard/format';
 import { refreshFinance } from '../finance/actions';
+import { projectFolio } from '../../types/project.types';
 import { PaymentDialog } from '../invoices/InvoiceDialogs';
 import { DownloadButton } from '../projects/Documents';
 import { Dialog } from '../ui/Dialog';
@@ -141,7 +142,7 @@ function Reminder({ item, close }: { item: CollectionItem; close: () => void }) 
     >
       <div className="rounded bg-sidebar p-3">
         <p className="font-semibold">
-          {item.client.name} · Folio #{item.project.sheet}
+          {item.client.name} · Folio {projectFolio(item.project)}
         </p>
         <Contact email={item.client.email} />
       </div>
@@ -226,7 +227,7 @@ function InvoiceDetail({
           </div>
           <div className="space-y-1 rounded bg-sidebar p-3">
             <Link className="text-link" to={'/folios/detalle/' + item.project.id}>
-              Folio #{item.project.sheet} · {item.project.title}
+              Folio {projectFolio(item.project)} · {item.project.title}
               <ArrowUpRight size={15} className="shrink-0" />
             </Link>
             <p>
@@ -256,7 +257,7 @@ function InvoiceDetail({
           <div className="toolbar">
             {invoice.pdf_path ? (
               <DownloadButton
-                name={'Folio-' + item.project.sheet + '_Factura-' + invoice.sii_number}
+                name={'Folio-' + projectFolio(item.project) + '_Factura-' + invoice.sii_number}
                 path={invoice.pdf_path}
                 folder="invoices"
               />

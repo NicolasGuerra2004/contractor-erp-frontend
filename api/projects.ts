@@ -10,14 +10,23 @@ import type {
 } from '../types/project.types';
 import { erpApi } from './erpApi.ts';
 
+export type TableFilters = { order: 'ASC' | 'DESC'; month?: number; year?: number };
+export type TableProject = Project & {
+  billing?: { gross: number; invoiced: number; paid: number; numbers: number[] };
+};
+
 export async function getProjects(
   status: ProjectStatus | undefined,
   search: string,
   offset: number,
   signal: AbortSignal,
+  filters?: TableFilters,
+  limit = filters ? 30 : 10,
 ) {
-  const { data } = await erpApi.get<Page<Project>>('/projects', {
-    params: { limit: 10, offset, status, search: search || undefined },
+  const { data } = await erpApi.get<
+    Page<TableProject> & { counts?: Partial<Record<ProjectStatus, number>> }
+  >('/projects', {
+    params: { ...filters, limit, offset, status, search: search || undefined },
     signal,
   });
   return data;

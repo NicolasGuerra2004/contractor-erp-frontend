@@ -100,3 +100,7 @@ Desktop.ini
 /latest.json
 /sha256.json
 /release.json
+
+/PROGRESO-*.md
+/qa.local/
+*.local.xlsx

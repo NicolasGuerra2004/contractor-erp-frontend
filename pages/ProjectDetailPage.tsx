@@ -1,4 +1,5 @@
 import { ProjectState } from '../components/projects/ProjectCard';
+import { ClosureAdjustmentDialog } from '../components/projects/ClosureAdjustmentDialog';
 import { Orders } from '../components/projects/Orders';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -24,7 +25,7 @@ import { Installments, InvoiceList } from '../components/invoices/InvoiceList';
 import { MaterialList, MaterialSummary } from '../components/materials/MaterialList';
 import { QueryFeedback } from '../components/ui/QueryFeedback';
 import { useFormState } from '../context/sessionDraft';
-import { paymentModes, type ProjectRecord } from '../types/project.types';
+import { paymentModes, projectFolio, type ProjectRecord } from '../types/project.types';
 
 const tabs = [
   { name: 'Resumen', short: 'Resumen', icon: ChartNoAxesCombined },
@@ -103,23 +104,26 @@ function Balance({ report }: { report: ProjectReport }) {
   );
 }
 
-function Billing({ project, report }: { project: ProjectRecord; report?: ProjectReport }) {
+function Billing({
+  project,
+  report,
+  onCloseRequest,
+  open,
+  documents,
+}: {
+  project: ProjectRecord;
+  report?: ProjectReport;
+  onCloseRequest: () => void;
+  open: (action: Operation) => void;
+  documents: () => void;
+}) {
   const p = project.progress;
+  const adjustment = project.active_closure_adjustment;
   const pending = project.invoices.filter((i) => !i.is_draft && i.status === 'PENDING').length;
-  const checks = [
-    [project.status === 'COMPLETED' || project.status === 'PAID', 'Trabajo completado'],
-    [p.issued > 0, 'Facturas emitidas vigentes (' + p.issued + ')'],
-    [p.issued > 0 && p.invoiced === p.gross, 'Facturación igual al presupuesto'],
-    [p.settled, 'Todas las facturas vigentes pagadas'],
-    [
-      p.issued > 0 && !p.missing,
-      p.missing
-        ? p.missing === 1
-          ? 'Falta 1 PDF de factura'
-          : 'Faltan ' + p.missing + ' PDF de factura'
-        : 'PDF de facturas registrados',
-    ],
-  ] as const;
+  const issued = project.invoices.filter((i) => i.sii_number != null && i.status !== 'CANCELLED');
+  const delta = p.gross - p.invoiced;
+  const color = (ok: boolean, warning = false) =>
+    ok ? 'text-primary' : warning ? 'text-warning' : 'text-error';
   return (
     <section className="card space-y-3">
       <div className="toolbar">
@@ -142,42 +146,166 @@ function Billing({ project, report }: { project: ProjectRecord; report?: Project
           note="Solo facturas emitidas"
         />
         <Metric
-          label="Presupuesto aún no cobrado"
+          label={adjustment ? 'Saldo administrativo' : 'Presupuesto aún no cobrado'}
           value={p.pending_payment}
           highlight
-          note="Presupuesto menos cobros"
+          note={adjustment ? 'Incluye el ajuste aceptado' : 'Presupuesto menos cobros'}
         />
       </dl>
-      {p.invoiced > p.gross && (
+      {!adjustment && p.invoiced > p.gross && (
         <p role="status" className="notice">
           Sobrefacturación con IVA de {money(p.invoiced - p.gross)}. Revisa las cuotas antes de
           cerrar.
         </p>
       )}
-      {p.paid > p.gross && (
+      {!adjustment && p.paid > p.gross && (
         <p className="notice">Cobrado en exceso · {money(p.paid - p.gross)} con IVA.</p>
       )}
-      {!!report?.billing.over_budget_net && (
+      {adjustment && (
+        <div className="notice space-y-1">
+          <p>
+            Ajuste aceptado: <strong>{money(adjustment.difference)}</strong>
+          </p>
+          <p>Motivo: {adjustment.reason}</p>
+          <p>
+            Saldo administrativo final: <strong>{money(0)}</strong>
+          </p>
+        </div>
+      )}
+      {!adjustment && !!report?.billing.over_budget_net && (
         <p className="notice">Exceso neto facturado · {money(report.billing.over_budget_net)}.</p>
       )}
       {project.status !== 'CANCELLED' && (
         <div className="space-y-2 border-t border-line pt-3">
           <h3 className="font-semibold">Requisitos para cerrar como pagado</h3>
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-            {checks.map(([ok, label]) => (
-              <li key={label} className={ok ? 'text-primary' : 'text-warning'}>
-                <span aria-hidden>{ok ? '✓ ' : '○ '}</span>
-                <span className="sr-only">{ok ? 'Cumplido · ' : 'Pendiente · '}</span>
-                {label}
+          <ul className="divide-y divide-line text-sm [&>li]:flex [&>li]:flex-wrap [&>li]:items-center [&>li]:justify-between [&>li]:gap-2 [&>li]:py-2">
+            <li className={color(project.status !== 'PENDING')}>
+              {project.status === 'PENDING' ? (
+                <>
+                  Trabajo pendiente <ProjectState project={project} detail completeOnly />
+                </>
+              ) : (
+                '✓ Trabajo completado'
+              )}
+            </li>
+            {!issued.length && (
+              <li className="text-error">
+                Falta una factura vigente con número SII
+                <button
+                  className="text-link"
+                  onClick={() =>
+                    open({ kind: 'invoice', id: project.invoices.find((i) => i.is_draft)?.id })
+                  }
+                >
+                  Revisar factura
+                </button>
+              </li>
+            )}
+            {issued.map((i) => (
+              <li key={i.id} className={color(i.status === 'PAID')}>
+                {i.status === 'PAID' ? '✓ Pagada' : 'Pendiente de pago'} · Factura N.º{' '}
+                {i.sii_number} · {money(i.total_amount)}
+                {i.status !== 'PAID' && (
+                  <button className="text-link" onClick={() => open({ kind: 'invoice', id: i.id })}>
+                    Ver factura
+                  </button>
+                )}
               </li>
             ))}
+            {issued.map((i) =>
+              /\.pdf$/i.test(i.pdf_path ?? '') ? (
+                <li key={'pdf' + i.id} className="text-primary">
+                  ✓ PDF de factura N.º {i.sii_number} registrado
+                </li>
+              ) : (
+                <li key={'pdf' + i.id} className="text-error">
+                  Falta PDF de factura N.º {i.sii_number}
+                  <button
+                    className="text-link"
+                    onClick={() =>
+                      open({
+                        kind: 'attach',
+                        folder: 'invoices',
+                        id: i.id,
+                        version: i.version,
+                        path: i.pdf_path,
+                        label: 'Factura N.º ' + i.sii_number,
+                      })
+                    }
+                  >
+                    Adjuntar PDF
+                  </button>
+                </li>
+              ),
+            )}
+            {!!issued.length && (
+              <li className={color(!delta || !!adjustment, Math.abs(delta) <= 1000)}>
+                {adjustment
+                  ? '✓ Diferencia aceptada'
+                  : !delta
+                    ? '✓ Facturación igual al presupuesto'
+                    : 'Diferencia entre presupuesto y facturación de ' +
+                      money(delta) +
+                      (Math.abs(delta) <= 1000
+                        ? ' · Dentro de la tolerancia. Requiere confirmación al cerrar.'
+                        : ' · Supera la tolerancia máxima de $1.000.')}
+              </li>
+            )}
           </ul>
+          <div className="rounded bg-surface p-2 text-xs">
+            Documentos complementarios · PDF del presupuesto{' '}
+            {project.pdf_path ? 'registrado' : 'sin adjuntar'} · Orden de compra{' '}
+            {project.orders?.length ? 'registrada' : 'sin registrar'} ·{' '}
+            <button className="text-link" onClick={documents}>
+              Ver documentos y comprobantes de compra
+            </button>
+          </div>
           <p className="text-caption text-muted">
             El servidor verifica la disponibilidad de los PDF al cerrar.{' '}
             {p.missing > 0 ? 'Adjunta los documentos pendientes en Documentación.' : ''}
           </p>
+          {project.status === 'COMPLETED' && (p.can_close || p.can_close_with_adjustment) && (
+            <button type="button" className="btn" onClick={onCloseRequest}>
+              {p.can_close ? 'Cerrar como pagado' : 'Cerrar con ajuste de ' + money(p.difference)}
+            </button>
+          )}
         </div>
       )}
+    </section>
+  );
+}
+
+function RelatedProjects({ project }: { project: ProjectRecord }) {
+  const parent = project.parent_project;
+  const originalId = parent?.id ?? project.id;
+  const related = project.related_projects ?? [];
+  return (
+    <section className="card space-y-2">
+      <div className="toolbar">
+        <h2 className="section-title">Presupuestos relacionados</h2>
+        <Link className="btn btn-secondary" to={`/folios/nuevo?parent=${originalId}`}>
+          Crear presupuesto adicional
+        </Link>
+      </div>
+      <ul className="flex flex-wrap gap-2 text-sm">
+        {parent && (
+          <li>
+            <Link className="text-link" to={`/folios/detalle/${parent.id}`}>
+              Original {projectFolio(parent)} · {parent.title}
+            </Link>
+          </li>
+        )}
+        {related.map((item) => (
+          <li key={item.id}>
+            <Link className="text-link" to={`/folios/detalle/${item.id}`}>
+              Adicional {projectFolio(item)} · {item.title}
+            </Link>
+          </li>
+        ))}
+        {!parent && !related.length && (
+          <li className="text-muted">Este es el folio original; aún no tiene adicionales.</li>
+        )}
+      </ul>
     </section>
   );
 }
@@ -249,14 +377,38 @@ function Budget({ project }: { project: ProjectRecord }) {
 
 function ProjectPanel({ project }: { project: ProjectRecord }) {
   const { state } = useLocation();
-  const [notice, setNotice] = useState<string>(state?.notice ?? '');
+  const canClose =
+    project.status === 'COMPLETED' &&
+    (project.progress.can_close || project.progress.can_close_with_adjustment);
+  const [notice, setNotice] = useState<string>(
+    state?.requestClosure && !canClose
+      ? 'Antes de cerrar, completa el trabajo y revisa que todas las facturas emitidas estén pagadas y tengan su PDF.'
+      : (state?.notice ?? ''),
+  );
+  const [closing, setClosing] = useState(!!state?.requestClosure && canClose);
   const [tab, setTab] = useFormState<Tab>(
     'finance-tab',
-    state?.addOrder ? 'Documentación' : state?.invoiceId ? 'Facturación y cuotas' : 'Resumen',
+    state?.addOrder
+      ? 'Documentación'
+      : state?.invoiceId || state?.installment || state?.billing
+        ? 'Facturación y cuotas'
+        : 'Resumen',
   );
+  const attachment = state?.attachInvoice && project.invoices.find((i) => i.id === state.invoiceId);
   const [operation, setOperation] = useFormState<Operation | undefined>(
     'finance-action',
-    state?.invoiceId ? { kind: 'invoice', id: state.invoiceId } : undefined,
+    attachment
+      ? {
+          kind: 'attach',
+          id: attachment.id,
+          folder: 'invoices',
+          version: attachment.version,
+          path: attachment.pdf_path,
+          label: 'Factura N.º ' + attachment.sii_number,
+        }
+      : state?.invoiceId || state?.installment
+        ? { kind: 'invoice', id: state.invoiceId ?? undefined, installment: state.installment }
+        : undefined,
   );
   const report = useQuery({
     queryKey: ['reports', 'project', project.id],
@@ -283,16 +435,13 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
               Volver a folios
             </Link>
             <strong className="border-l border-line pl-2 font-mono text-primary">
-              FOLIO #{project.sheet}
+              FOLIO {projectFolio(project)}
             </strong>
             <ProjectState
               detail
               project={project}
-              canClose={
-                project.progress.can_close &&
-                project.status !== 'PAID' &&
-                project.status !== 'CANCELLED'
-              }
+              canClose={canClose && project.status !== 'PAID' && project.status !== 'CANCELLED'}
+              canCloseWithAdjustment={project.progress.can_close_with_adjustment}
               onChanged={() => setNotice('Estado actualizado.')}
             />
           </div>
@@ -387,7 +536,16 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             {notice}
           </p>
         )}
-        {(summary || invoicing) && <Billing project={project} report={report.data} />}
+        {(summary || invoicing) && (
+          <Billing
+            project={project}
+            report={report.data}
+            open={open}
+            documents={() => setTab('Documentación')}
+            onCloseRequest={() => setClosing(true)}
+          />
+        )}
+        {summary && <RelatedProjects project={project} />}
         {(summary || invoicing) && <Installments project={project} open={open} />}
         {(summary || invoicing || materials) &&
           (!report.data || report.error ? (
@@ -414,6 +572,20 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
           done={(message) => {
             setOperation(undefined);
             setNotice(message);
+          }}
+        />
+      )}
+      {closing && (
+        <ClosureAdjustmentDialog
+          key={[project.version, ...project.invoices.map((i) => i.id + i.version)].join(':')}
+          project={project}
+          onClose={() => {
+            setClosing(false);
+            setNotice('');
+          }}
+          onSuccess={() => {
+            setClosing(false);
+            setNotice('Estado actualizado.');
           }}
         />
       )}

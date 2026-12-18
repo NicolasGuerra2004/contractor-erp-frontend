@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { deleteInvoice, getInvoice, updateInvoice } from '../../api/invoices';
 import { deletePurchase, getPurchase } from '../../api/materials';
 import type { ProjectRef } from '../../types/finance.types';
+import { projectFolio } from '../../types/project.types';
 import { money } from '../dashboard/format';
 import { CreditDialog, InvoiceDialog, PaymentDialog } from '../invoices/InvoiceDialogs';
 import { PurchaseDialog } from '../materials/PurchaseDialog';
@@ -49,7 +50,7 @@ export function FinanceDialog({
         save={async () => ({ id: operation.id, version: operation.version })}
       >
         <p>
-          Folio #{project.sheet} · {project.title}
+          Folio {projectFolio(project)} · {project.title}
         </p>
       </RecordDialog>
     );
@@ -90,7 +91,7 @@ export function FinanceDialog({
             {record.allocations.map((a) => (
               <li className="toolbar py-1" key={a.id}>
                 <span>
-                  Folio #{a.project.sheet} · {a.description}
+                  Folio {projectFolio(a.project)} · {a.description}
                 </span>
                 <strong className="font-mono">{money(a.net_amount)}</strong>
               </li>

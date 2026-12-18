@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { VersionReview } from '../components/finance/VersionReview';
 import { serverSummary } from '../components/finance/review';
@@ -29,6 +29,7 @@ import {
 import {
   recalculate,
   initialDraft,
+  additionalProjectDraft,
   projectChanges,
   projectInput,
   validateBudget,
@@ -50,7 +51,13 @@ const sections = [
   { title: 'Documentación y revisión', short: 'Revisión', icon: Files },
 ];
 
-function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
+function ProjectEditor({
+  existing: opened,
+  parent,
+}: {
+  existing?: ProjectRecord;
+  parent?: ProjectRecord;
+}) {
   const cache = useQueryClient();
   const navigate = useNavigate();
   const [existing, setExisting] = useFormState('original-project', opened);
@@ -59,7 +66,9 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
     undefined,
   );
   const [uncertain, setUncertain] = useFormState('project-uncertain', false);
-  const [initial, setInitial] = useFormState('initial', () => initialDraft(existing));
+  const [initial, setInitial] = useFormState('initial', () => {
+    return parent ? additionalProjectDraft(parent) : initialDraft(existing);
+  });
   const [draft, setDraft] = useFormState('project', initial);
   const [active, setActive] = useFormState('tab', 0);
   const [addingClient, setAddingClient] = useFormState('adding-client', false);
@@ -84,7 +93,11 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
   const budgetIssue = legacyUnchanged ? undefined : validateBudget(draft);
   const planIssue = paymentIssue(draft);
   const dirty = JSON.stringify(initial) !== JSON.stringify(draft);
-  const title = existing ? `Editar folio #${existing.sheet}` : 'Crear nuevo folio de proyecto';
+  const title = existing
+    ? `Editar folio ${existing.commercial_sheet}`
+    : parent
+      ? `Crear folio ${draft.sheet}-${draft.additional_number}`
+      : 'Crear nuevo folio de proyecto';
 
   const save = useMutation({
     networkMode: 'always',
@@ -241,6 +254,7 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
     if (
       !saved &&
       draft.status === 'PAID' &&
+      existing?.status !== 'PAID' &&
       (!existing?.progress.can_close || Number(draft.total_net) !== existing.total_net)
     ) {
       return setError(
@@ -275,17 +289,22 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
           setStart(!selected ? 'manual' : failed ? 'failed' : 'pdf');
         }}
         apply={(pages) => {
-          const parsed = extractBudget(pages);
+          const { warnings, ...parsed } = extractBudget(pages);
           if (!parsed.details.length && !parsed.sheet && !parsed.title) throw Error();
           const { total_cost, general_expenses, utilities, total_net } = parsed;
           // Some documents combine the two components on one line.
           change({
             ...parsed,
-            general_expenses: general_expenses || (utilities ? '0' : ''),
-            utilities: utilities || (general_expenses ? '0' : ''),
+            ...(parent && { sheet: String(parent.sheet) }),
+            general_expenses,
+            utilities,
             percent: null,
             source: { total_cost, general_expenses, utilities, total_net },
           });
+          if (warnings.length)
+            setError(
+              'El PDF contiene datos ambiguos o inválidos. Revisa folio, fecha y totales antes de guardar.',
+            );
         }}
       />
     );
@@ -368,6 +387,11 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                   draft={draft}
                   change={change}
                   editing={!!existing}
+                  isAdditional={
+                    !!parent ||
+                    !!existing?.additional_number ||
+                    !!existing?.related_projects?.length
+                  }
                   locked={locked}
                   onCreateClient={() => setAddingClient(true)}
                 />
@@ -390,8 +414,9 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
                 <>
                   {saved && !save.isPending && (
                     <p role="status" className="notice">
-                      El folio #{saved.sheet} ya está guardado. El documento no se pudo confirmar.
-                      Puedes reintentar solo la carga o elegir otro archivo.
+                      El folio #{saved.commercial_sheet ?? saved.sheet} ya está guardado. El
+                      documento no se pudo confirmar. Puedes reintentar solo la carga o elegir otro
+                      archivo.
                     </p>
                   )}
                   {!saved && (!existing || draft.status === 'COMPLETED') && (
@@ -531,12 +556,20 @@ function ProjectEditor({ existing: opened }: { existing?: ProjectRecord }) {
 export function CreateProjectPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const parentId = params.get('parent') ?? '';
   // La edición necesita una lectura nueva antes de tomar la copia inicial del presupuesto.
   const project = useQuery({
     ...projectQuery(id ?? ''),
     queryKey: ['editor', id ?? ''],
     gcTime: 0,
     enabled: !!id,
+  });
+  const parent = useQuery({
+    ...projectQuery(parentId),
+    queryKey: ['additional-parent', parentId],
+    gcTime: 0,
+    enabled: !id && !!parentId,
   });
   if (id && !project.data) {
     const close = () => navigate('/folios', { replace: true });
@@ -551,5 +584,49 @@ export function CreateProjectPage() {
       </Dialog>
     );
   }
-  return <ProjectEditor key={id ?? 'new'} existing={project.data} />;
+  if (!id && parentId && !parent.data) {
+    const close = () => navigate('/folios', { replace: true });
+    return (
+      <Dialog label="Consultar folio original" onDismiss={close} className="dialog-panel max-w-md">
+        <div className="p-4">
+          <QueryFeedback error={parent.error} retry={parent.refetch} />
+          <button className="btn btn-secondary" onClick={close}>
+            Cerrar
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
+  if (parent.data?.additional_number)
+    return (
+      <Dialog
+        label="Folio original requerido"
+        onDismiss={() => navigate('/folios', { replace: true })}
+        className="dialog-panel max-w-md"
+      >
+        <div className="space-y-3 p-4">
+          <p>Un adicional debe crearse desde el folio original.</p>
+          <button
+            className="btn"
+            onClick={() =>
+              navigate(
+                `/folios/nuevo?parent=${parent.data?.parent_project?.id ?? parent.data?.id}`,
+                {
+                  replace: true,
+                },
+              )
+            }
+          >
+            Continuar con el folio original
+          </button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <ProjectEditor
+      key={id ?? (parentId ? `additional-${parentId}` : 'new')}
+      existing={project.data}
+      parent={parent.data}
+    />
+  );
 }

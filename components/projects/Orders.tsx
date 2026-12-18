@@ -3,7 +3,7 @@ import { erpApi, getApiErrorMessage } from '../../api/erpApi';
 import { documentError } from '../../api/files';
 import { refreshProjects } from '../../api/projects';
 import { useFormState } from '../../context/sessionDraft';
-import type { ProjectRecord } from '../../types/project.types';
+import { projectFolio, type ProjectRecord } from '../../types/project.types';
 import { dueDate } from '../dashboard/format';
 import { Field } from '../ui/Field';
 import { useImperativeHandle, type Ref } from 'react';
@@ -101,7 +101,7 @@ export function Orders({
               ))}
           </div>
           <DownloadButton
-            name={'Folio-' + project.sheet + '_OC-' + o.number}
+            name={'Folio-' + projectFolio(project) + '_OC-' + o.number}
             folder="orders"
             path={o.pdf_path}
           />

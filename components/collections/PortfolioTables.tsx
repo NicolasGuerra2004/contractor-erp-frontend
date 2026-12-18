@@ -6,6 +6,7 @@ import { formatRut } from '../clients/rut';
 import { money, dueDate, quantity } from '../dashboard/format';
 import { Contact, type Open } from './FollowUp';
 import { paymentName, type ClientBalance } from './portfolio';
+import { projectFolio } from '../../types/project.types';
 
 function Amount({
   label,
@@ -68,7 +69,7 @@ export function InvoiceTable({ items, open }: { items: CollectionItem[]; open: O
                   to={'/folios/detalle/' + item.project.id}
                   title={item.project.title}
                 >
-                  #{item.project.sheet}
+                  {projectFolio(item.project)}
                   <ArrowUpRight size={13} aria-hidden />
                 </Link>
               </div>

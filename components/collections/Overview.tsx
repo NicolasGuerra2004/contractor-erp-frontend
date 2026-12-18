@@ -5,6 +5,7 @@ import { money, quantity } from '../dashboard/format';
 import { SummaryCard } from '../ui/ModuleParts';
 import type { Open } from './FollowUp';
 import { byAge, invoiceName, paymentName } from './portfolio';
+import { projectFolio } from '../../types/project.types';
 
 export function Overview({ summary: s }: { summary: CollectionsReport['summary'] }) {
   const within = s.total_receivable - s.total_overdue;
@@ -153,7 +154,7 @@ export function QuickReminder({ items, open }: { items: CollectionItem[]; open: 
         >
           {items.map((i) => (
             <option key={i.invoice_id} value={i.invoice_id}>
-              #{i.project.sheet} · {invoiceName(i)} · {paymentName(i)} · {i.client.name}
+              {projectFolio(i.project)} · {invoiceName(i)} · {paymentName(i)} · {i.client.name}
             </option>
           ))}
         </select>

@@ -1,3 +1,4 @@
+import { checkUpdate, inspectInstaller } from './isolation.mjs';
 import { manifest } from './manifest.mjs';
 import { crc32 } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { loadEnv } from 'vite';
 
 const release = process.argv.includes('--signed');
 const base = JSON.parse(readFileSync('src-tauri/tauri.conf.json'));
-const env = loadEnv('production', process.cwd(), 'VITE_');
+const env = release ? process.env : loadEnv('production', process.cwd(), 'VITE_');
 const api = new URL(env.VITE_API_URL || 'http://localhost:3000/api/v1');
 const local = ['localhost', '127.0.0.1'].includes(api.hostname);
 if ((!local && api.protocol !== 'https:') || api.username || api.password || api.search || api.hash)
@@ -22,6 +23,7 @@ const dist = 'dist-' + base.version;
 const target = resolve('src-tauri/target/erp-' + base.version);
 const config = { build: { frontendDist: '../' + dist }, app: { security: { csp } } };
 if (release) {
+  process.env.ERP_ISOLATED_BUILD = '1';
   if (!process.env.ERP_UPDATE_PACKAGE_URL?.startsWith('https://'))
     throw Error('Falta URL HTTPS del paquete firmado');
   const endpoint = new URL(process.env.ERP_UPDATE_URL);
@@ -83,6 +85,8 @@ assert.deepEqual(
   ['File "${MAINBINARYSRCPATH}"'],
   'NSIS contiene archivos adicionales',
 );
+checkUpdate(instructions);
+if (release) inspectInstaller(file, join(root, 'app.exe'));
 for (const [key, value] of Object.entries({
   BUNDLEID: base.identifier,
   VERSION: base.version,

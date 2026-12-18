@@ -93,6 +93,10 @@ test(
         {
           ...work,
           sheet: 1046,
+          commercial_sheet: '1046',
+          total_cost: 600000,
+          general_expenses: 120000,
+          payment_plan: [{ amount: 856800, expected_date: today }],
           id: 'b',
           title: 'Montaje de luminarias',
           status: 'PENDING',
@@ -155,7 +159,9 @@ test(
           pending_payment: paid() ? 0 : 1142400,
           missing: 0,
           settled: paid(),
+          difference: 0,
           can_close: paid(),
+          can_close_with_adjustment: false,
         },
       });
       await page.route('**/*', async (route) => {
@@ -263,6 +269,20 @@ test(
             tax_balance: { estimated_iva_to_pay: 26600, estimated_iva_remaining_credit: 0 },
           });
         }
+        if (path === 'projects' && params.has('order'))
+          return list(
+            projects
+              .filter((p) => !status || p.status === status)
+              .map((p) => ({
+                ...p,
+                billing: {
+                  gross: Math.round(p.total_net * 1.19),
+                  invoiced: 0,
+                  paid: 0,
+                  numbers: [],
+                },
+              })),
+          );
         if (path === 'projects')
           return list(
             projects.filter(
@@ -288,6 +308,32 @@ test(
             Object.assign(invoice, { version: 2, status: 'PAID', paid_at: input.paid_at });
           }
           return send(invoice);
+        }
+        if (path === 'projects/b') {
+          const p = projects[1];
+          if (req.method() === 'PATCH') {
+            const input = req.postDataJSON();
+            if (input.expected_version !== p.version) return send({}, 409);
+            Object.assign(p, { status: input.status, version: p.version + 1 });
+          }
+          return send({
+            ...p,
+            details: [],
+            orders: [],
+            invoices: [],
+            progress: {
+              gross: 856800,
+              invoiced: 0,
+              paid: 0,
+              issued: 0,
+              missing: 0,
+              difference: 856800,
+              settled: false,
+              pending_invoice: 856800,
+              pending_payment: 856800,
+              can_close: false,
+            },
+          });
         }
         if (path === 'projects/demo') {
           if (req.method() === 'PATCH') {
@@ -358,8 +404,8 @@ test(
       await capture('tablero');
       await click('Tabla');
       await page.getByRole('table', { name: 'Listado de folios' }).waitFor();
-      await page.getByLabel('Orden de esta página').selectOption('net');
-      await page.getByLabel('Filtrar por estado').selectOption('COMPLETED');
+      await page.getByLabel('Orden de folio').selectOption('ASC');
+      await page.getByRole('button', { name: /^Completados ·/ }).click();
       await page.waitForFunction(() => document.querySelectorAll('main tbody tr').length === 2);
       await capture('tabla');
       assert.equal(detailReads, 0);
@@ -391,9 +437,12 @@ test(
       assert.equal(payments, 1);
       await page.getByRole('link', { name: /Folio #1045/ }).click();
       await click('Cerrar como pagado');
-      await click('Confirmar cambio');
+      await visible('Confirmar cierre del folio');
+      await page.getByRole('checkbox').check();
+      const closure = page.getByRole('dialog', { name: 'Cerrar folio' });
+      await closure.getByRole('button', { name: 'Cerrar como pagado' }).click();
       await page.getByText(/Falta un PDF/).waitFor();
-      await click('Confirmar cambio');
+      await closure.getByRole('button', { name: 'Cerrar como pagado' }).click();
       await visible('Estado actualizado.');
       await nav('Inicio');
       await visible('Sin facturas pendientes de cobro.');
@@ -491,6 +540,67 @@ test(
       await page.getByLabel('Pago único', { exact: true }).check();
       assert.equal(await page.getByLabel('Período de la cuenta').inputValue(), year + '-02');
       await capture('nueva-cuenta-movil');
+      await click('Cancelar');
+      await page.setViewportSize({ width: 1366, height: 768 });
+      const sample = projects[1];
+      for (const path of [
+        '/folios',
+        '/folios?vista=tabla',
+        '/folios/detalle/b',
+        '/folios/editar/b',
+      ]) {
+        sample.status = 'PENDING';
+        const expected = sample.version;
+        await page.goto(base + path);
+        const done = page
+          .waitForResponse(
+            (r) => r.url().endsWith('/projects/b') && r.request().method() === 'PATCH',
+            { timeout: 20000 },
+          )
+          .catch(() => null);
+        if (path.endsWith('editar/b')) {
+          await page
+            .getByRole('dialog')
+            .getByRole('combobox', { name: /^Estado/ })
+            .selectOption('COMPLETED');
+          await click('Siguiente');
+          await click('Siguiente');
+          await click('Siguiente');
+          await click('Guardar cambios');
+        } else {
+          await page.getByLabel('Estado del folio 1046').selectOption('COMPLETED');
+          await click('Confirmar cambio');
+        }
+        const response = await done;
+        assert.ok(response, path);
+        assert.deepEqual(response.request().postDataJSON(), {
+          expected_version: expected,
+          status: 'COMPLETED',
+        });
+        assert.equal(response.status(), 200);
+        assert.equal(sample.status, 'COMPLETED');
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      }
+      await page.goto(base + '/folios/detalle/b');
+      await click('Registrar factura');
+      await click('Registrar manualmente');
+      const amount = (label) => page.getByLabel(label + ' (CLP)', { exact: true });
+      assert.equal(await amount('Total').inputValue(), '856800');
+      await amount('Neto').fill('50');
+      assert.equal(await amount('IVA').inputValue(), '10');
+      await amount('IVA').fill('9');
+      assert.equal(await amount('Total').inputValue(), '59');
+      await click('Restaurar importes del plan');
+      assert.equal(await amount('Neto').inputValue(), '720000');
+      await click('Cancelar');
+      await page.goto(base + '/folios?vista=tabla');
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        click('Exportar Excel'),
+      ]);
+      assert.match(download.suggestedFilename(), /\.xlsx$/);
+      assert.equal(readFileSync(await download.path()).toString('ascii', 0, 2), 'PK');
+      assert.deepEqual(errors, []);
     } finally {
       await browser?.close();
       await server.close();

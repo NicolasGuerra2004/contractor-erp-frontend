@@ -87,6 +87,10 @@ export async function downloadDocument(
 ) {
   const { data } = await readDocument(path, folder);
   const name = downloadName(stem ?? 'Documento', data.type);
+  return saveBlob(data, name);
+}
+
+export async function saveBlob(data: Blob, name: string) {
   if ('__TAURI_INTERNALS__' in window) {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('save_document', new Uint8Array(await data.arrayBuffer()), {

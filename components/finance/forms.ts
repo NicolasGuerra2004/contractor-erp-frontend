@@ -14,6 +14,17 @@ import { formatRut, validRut } from '../clients/rut.ts';
 
 export type AmountDraft = { [K in keyof Amounts]: string };
 
+export function planAmounts(total: number): AmountDraft {
+  const net = Math.round((total * 100) / 119);
+  return { net_amount: String(net), iva_amount: String(total - net), total_amount: String(total) };
+}
+
+export function invoiceNetAmounts(net: string): AmountDraft {
+  if (!integer(net)) return { net_amount: net, iva_amount: '', total_amount: '' };
+  const vat = Math.round((Number(net) * 19) / 100);
+  return { net_amount: net, iva_amount: String(vat), total_amount: String(Number(net) + vat) };
+}
+
 function amounts(value?: Amounts): AmountDraft {
   return {
     net_amount: String(value?.net_amount ?? ''),

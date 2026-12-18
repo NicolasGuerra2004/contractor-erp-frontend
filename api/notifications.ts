@@ -7,11 +7,27 @@ export type Alert = {
   invoice_id: string | null;
   sii_number: number | null;
   days: number | null;
+  installment?: number | null;
+  amount?: number | null;
+  expected_date?: string | null;
 } & (
   | {
       account?: null;
       sheet: number;
-      kind: 'overdue' | 'soon' | 'today' | 'unbilled' | 'settled';
+      commercial_sheet: string;
+      kind:
+        | 'overdue'
+        | 'soon'
+        | 'today'
+        | 'unbilled'
+        | 'settled'
+        | 'adjustable'
+        | 'missing_order'
+        | 'partial'
+        | 'missing_pdf'
+        | 'plan_overdue'
+        | 'plan_soon'
+        | 'plan_undated';
     }
   | {
       sheet: null;
@@ -28,7 +44,12 @@ export type Alert = {
 export const notificationQuery = queryOptions({
   queryKey: ['reports', 'notifications'],
   queryFn: async ({ signal }) =>
-    (await erpApi.get<Alert[]>('/reports/notifications', { signal, params: { accounts: 1 } })).data,
+    (
+      await erpApi.get<Alert[]>('/reports/notifications', {
+        signal,
+        params: { accounts: 1, details: 1 },
+      })
+    ).data,
   staleTime: 5 * 60000,
   retry: false,
 });

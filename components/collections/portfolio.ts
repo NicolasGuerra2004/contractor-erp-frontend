@@ -5,6 +5,7 @@ import type { InvoiceDetail } from '../../api/invoices';
 import type { Amounts } from '../../types/finance.types';
 import { compactRut, formatRut } from '../clients/rut.ts';
 import { dueDate, money, quantity } from '../dashboard/format.ts';
+import { projectFolio } from '../../types/project.types.ts';
 
 export const ages = [
   { label: 'Dentro del plazo', max: 0, color: 'bg-primary' },
@@ -73,11 +74,12 @@ export function filterInvoices(items: CollectionItem[], filters: Filters, today 
       return false;
     if (filters.client && filters.client !== i.client.id) return false;
     if (filters.age !== undefined && bucket(i.days_overdue) !== filters.age) return false;
-    if (/^#\d+$/.test(term)) return String(i.project.sheet).includes(term.slice(1));
+    if (/^#\d+(?:-\d+)?$/.test(term))
+      return projectFolio(i.project).includes(term.slice(1));
     return (
       !term ||
       matchClient(i.client, term) ||
-      String(i.project.sheet).includes(term) ||
+      projectFolio(i.project).toLocaleLowerCase().includes(term) ||
       normalize(i.project.title).includes(term) ||
       String(i.sii_number ?? '').includes(term) ||
       normalize(i.purchase_order_number ?? '').includes(term)
@@ -173,7 +175,7 @@ export function invoiceName(item: CollectionItem) {
 export function invoiceText(item: CollectionItem) {
   return [
     item.client.name + ' · RUT ' + formatRut(item.client.rut),
-    'Folio #' + item.project.sheet + ' · ' + item.project.title,
+    'Folio ' + projectFolio(item.project) + ' · ' + item.project.title,
     invoiceName(item) + ' · ' + paymentName(item),
     item.purchase_order_number && 'Orden de compra ' + item.purchase_order_number,
     'Emisión ' + dueDate(item.issue_date) + ' · Vencimiento ' + dueDate(item.due_date),
@@ -195,7 +197,7 @@ export function makeReminder(item: CollectionItem) {
     item.sii_number == null
       ? 'la factura de la cuota ' + item.installment_number
       : 'la factura N.º ' + item.sii_number;
-  const project = 'folio #' + item.project.sheet + ' · ' + item.project.title;
+  const project = 'folio ' + projectFolio(item.project) + ' · ' + item.project.title;
   const order = item.purchase_order_number
     ? ' (orden de compra ' + item.purchase_order_number + ')'
     : '';
@@ -212,7 +214,7 @@ export function makeReminder(item: CollectionItem) {
       'Seguimiento de ' +
       (item.sii_number == null ? 'pago' : 'factura N.º ' + item.sii_number) +
       ' · Folio #' +
-      item.project.sheet,
+      projectFolio(item.project),
     body: [
       'Estimado equipo de ' + item.client.name + ',',
       'Junto con saludar, quisiera consultar por ' +

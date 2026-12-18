@@ -24,6 +24,8 @@ export interface ItemDraft {
 export interface ProjectDraft {
   client: Client | null;
   sheet: string;
+  additional_number?: number;
+  parent_project_id?: string;
   title: string;
   date: string;
   work_place: string;
@@ -49,6 +51,8 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
   return {
     client: project?.client ?? null,
     sheet: String(project?.sheet ?? ''),
+    additional_number: project?.additional_number || undefined,
+    parent_project_id: project?.parent_project?.id,
     title: project?.title ?? '',
     date: project?.date.slice(0, 10) ?? santiagoToday(),
     work_place: project?.work_place ?? '',
@@ -81,6 +85,30 @@ export function initialDraft(project?: ProjectRecord): ProjectDraft {
         quantity: String(row.quantity),
         unit_price: String(row.unit_price),
       })) ?? [],
+  };
+}
+
+export function nextAvailableAdditionalNumber(used: number[]) {
+  const taken = new Set(used);
+  let number = 1;
+  while (taken.has(number)) number++;
+  return number;
+}
+
+export function additionalProjectDraft(parent: ProjectRecord): ProjectDraft {
+  return {
+    ...initialDraft(),
+    client: parent.client,
+    sheet: String(parent.sheet),
+    additional_number: nextAvailableAdditionalNumber(
+      (parent.related_projects ?? []).map((item) => item.additional_number),
+    ),
+    parent_project_id: parent.id,
+    title: parent.title + ' — adicional',
+    work_place: parent.work_place ?? '',
+    assignee: parent.assignee ?? '',
+    assignee_email: parent.assignee_email ?? '',
+    prepared_by: parent.prepared_by ?? '',
   };
 }
 
@@ -268,6 +296,12 @@ export function projectInput(draft: ProjectDraft): ProjectInput {
   return {
     client_id: draft.client.id,
     sheet: Number(draft.sheet),
+    ...(draft.additional_number
+      ? {
+          additional_number: draft.additional_number,
+          parent_project_id: draft.parent_project_id,
+        }
+      : {}),
     title: draft.title.trim(),
     work_place: draft.work_place.trim() || undefined,
     assignee: draft.assignee.trim() || undefined,
@@ -301,7 +335,14 @@ export function projectChanges(initial: ProjectDraft, input: ProjectInput): Proj
   for (const key of Object.keys(input) as (keyof ProjectInput)[]) {
     if (key === 'payment_plan' && JSON.stringify(input[key]) === JSON.stringify(original[key]))
       continue;
-    if (key === 'sheet' || key === 'details' || input[key] === original[key]) continue;
+    if (
+      key === 'sheet' ||
+      key === 'details' ||
+      key === 'additional_number' ||
+      key === 'parent_project_id' ||
+      input[key] === original[key]
+    )
+      continue;
     if (key === 'work_place' || key === 'assignee') changes[key] = input[key] ?? null;
     else Object.assign(changes, { [key]: input[key] });
   }

@@ -9,7 +9,12 @@ import type {
   PurchaseDocument,
 } from '../../types/finance.types';
 import { invoiceStatuses, documentTypes } from '../../types/finance.types';
-import { projectStatuses, paymentModes, type ProjectRecord } from '../../types/project.types';
+import {
+  projectFolio,
+  projectStatuses,
+  paymentModes,
+  type ProjectRecord,
+} from '../../types/project.types';
 import { santiagoToday } from '../../utils/values';
 import { money, dueDate } from '../dashboard/format';
 
@@ -83,7 +88,7 @@ export function serverSummary(record: ProjectRecord | InvoiceRecord | PurchaseDo
   if ('details' in record)
     lines.push(
       '#' +
-        record.sheet +
+        projectFolio(record) +
         ' · ' +
         record.title +
         ' · ' +
@@ -131,13 +136,13 @@ export function serverSummary(record: ProjectRecord | InvoiceRecord | PurchaseDo
         .join(' · '),
       amounts(record),
       ...record.allocations.map(
-        (a) => '#' + a.project.sheet + ' · ' + a.description + ' · ' + money(a.net_amount),
+        (a) => projectFolio(a.project) + ' · ' + a.description + ' · ' + money(a.net_amount),
       ),
     );
   else
     lines.push(
-      'Folio #' +
-        record.project.sheet +
+      'Folio ' +
+        projectFolio(record.project) +
         ' · Cuota ' +
         record.installment_number +
         ' · OC ' +

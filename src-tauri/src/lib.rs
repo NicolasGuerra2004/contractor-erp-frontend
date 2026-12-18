@@ -5,6 +5,17 @@ fn extension(data: &[u8]) -> Result<&'static str, &'static str> {
     if data.len() > 10 * 1024 * 1024 {
         return Err("size");
     }
+    if data.starts_with(b"PK\x03\x04")
+        && [
+            b"[Content_Types].xml".as_slice(),
+            b"xl/workbook.xml",
+            b"xl/worksheets/sheet1.xml",
+        ]
+        .iter()
+        .all(|part| data.windows(part.len()).any(|s| s == *part))
+    {
+        return Ok("xlsx");
+    }
     if data.starts_with(b"%PDF-") {
         Ok("pdf")
     } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -138,6 +149,11 @@ mod tests {
         assert_eq!(extension(b"RIFF1234WEBP"), Ok("webp"));
         assert_eq!(extension(b"\xff\xd8\xff"), Ok("jpg"));
         assert_eq!(extension(b"\x89PNG\r\n\x1a\n"), Ok("png"));
+        assert!(extension(b"PK\x03\x04ordinary.zip").is_err());
+        assert_eq!(
+            extension(b"PK\x03\x04[Content_Types].xmlxl/workbook.xmlxl/worksheets/sheet1.xml"),
+            Ok("xlsx")
+        );
         assert!(extension(b"<script>").is_err());
         assert!(extension(&vec![0; 10485761]).is_err());
     }

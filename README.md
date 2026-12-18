@@ -22,7 +22,7 @@ La URL incluye el prefijo de la API. Usa el origen correcto para cada entorno y 
 
 ## Ejecución
 
-Con la API disponible y sus cinco migraciones aplicadas, inicia el servidor de desarrollo.
+Con la API local disponible y actualizada al esquema 0.2.2, inicia el servidor de desarrollo.
 
 ```sh
 npm run dev
@@ -43,6 +43,7 @@ npm run preview
 - `npm run lint` ejecuta ESLint. La compilación comprueba TypeScript y genera los archivos estáticos en `dist/`.
 - `npm run preview` sirve la compilación localmente, normalmente en `http://localhost:4173`. Autoriza ese origen en la API de prueba.
 - Para comprobar la integración, utiliza una API local con PostgreSQL 16 aislado y datos ficticios. En dos ventanas, edita un mismo folio y verifica la revisión del conflicto. Prueba un borrador, el registro del SII, el pago, una compra compartida, un gasto y los indicadores. El cambio de contraseña invalida las sesiones de la cuenta de prueba.
+- Para comprobar manualmente el cierre con ajuste y los folios relacionados, inicia una API local actualizada al esquema 0.2.2 y con almacenamiento local, y crea datos ficticios con facturas pagadas y PDFs locales. Prueba diferencias dentro y fuera del límite de $1.000 y crea un adicional desde la ficha del folio. El smoke del API valida aparte la migración en una base local temporal.
 
 ## Preparación de producción
 

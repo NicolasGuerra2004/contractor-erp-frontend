@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getProjects } from '../../api/projects';
 import type { ProjectRef } from '../../types/finance.types';
+import { projectFolio } from '../../types/project.types';
 import { integer } from '../../utils/values';
 import { money } from '../dashboard/format';
 import { Field } from '../ui/Field';
@@ -133,7 +134,7 @@ export function ProjectPicker({
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     const timer = setTimeout(() => {
-      setTerm(search.trim().replace(/^#(?=\d+$)/, ''));
+      setTerm(search.trim().replace(/^#(?=\d+(?:-\d+)?$)/, ''));
       setOffset(0);
     }, 250);
     return () => clearTimeout(timer);
@@ -156,7 +157,7 @@ export function ProjectPicker({
           disabled={disabled}
           onClick={() => setOpen(!open)}
         >
-          #{value.sheet} · {value.title}
+          #{projectFolio(value)} · {value.title}
           {!disabled && <Search size={14} className="shrink-0" />}
         </button>
       )}
@@ -182,7 +183,7 @@ export function ProjectPicker({
                     }}
                   >
                     <strong>
-                      #{p.sheet} · {p.title}
+                      #{projectFolio(p)} · {p.title}
                     </strong>
                     <span className="block text-muted">{p.client.name}</span>
                   </button>

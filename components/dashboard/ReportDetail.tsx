@@ -5,6 +5,7 @@ import { collectionsQuery, getTaxReport } from '../../api/reports';
 import { Dialog } from '../ui/Dialog';
 import { EmptyState } from '../ui/ModuleParts';
 import { dueDate, money, periodLabel, quantity } from './format';
+import { projectFolio } from '../../types/project.types';
 import { ReportFeedback } from './ReportFeedback';
 
 function TaxDetail({ period }: { period: string }) {
@@ -92,7 +93,7 @@ function CollectionDetail() {
               {item.sii_number != null
                 ? `Factura n.º ${item.sii_number}`
                 : 'Factura sin número SII'}{' '}
-              · Folio {item.project.sheet} · {item.project.title}
+              · Folio {projectFolio(item.project)} · {item.project.title}
             </p>
             <div className="toolbar text-xs">
               <span>Vencimiento {dueDate(item.due_date)}</span>

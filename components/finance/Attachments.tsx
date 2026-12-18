@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import type { VersionedFolder } from '../../api/files';
 import { materialQuery } from '../../api/materials';
-import type { ProjectRecord } from '../../types/project.types';
+import { projectFolio, type ProjectRecord } from '../../types/project.types';
 import { documentTypes } from '../../types/finance.types';
 import { DownloadButton } from '../projects/Documents';
 import { QueryFeedback } from '../ui/QueryFeedback';
@@ -30,7 +30,7 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
         <div className="flex flex-wrap items-center gap-3">
           {path ? (
             <DownloadButton
-              name={'Folio-' + project.sheet + '_' + name}
+              name={'Folio-' + projectFolio(project) + '_' + name}
               path={path}
               folder={folder}
             />
@@ -50,8 +50,8 @@ export function Attachments({ project, open }: { project: ProjectRecord; open: O
   return (
     <div className="space-y-3">
       <section className="card">
-        <h2 className="section-title pb-2">Proyecto</h2>
-        {row('projects', project.id, project.version, 'Folio #' + project.sheet, project.pdf_path)}
+        <h2 className="section-title pb-2">PDF del presupuesto</h2>
+        {row('projects', project.id, project.version, 'Folio ' + projectFolio(project), project.pdf_path)}
       </section>
       <section className="card">
         <h2 className="section-title pb-2">Comprobantes de compra</h2>

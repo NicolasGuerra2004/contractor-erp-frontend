@@ -33,8 +33,9 @@ export function ProjectGeneral({
   change,
   locked,
   editing,
+  isAdditional = false,
   onCreateClient,
-}: Props & { editing: boolean; onCreateClient: () => void }) {
+}: Props & { editing: boolean; isAdditional?: boolean; onCreateClient: () => void }) {
   const contacts = useQuery({
     queryKey: ['projects', 'contacts', draft.client?.id],
     enabled: !!draft.client,
@@ -55,7 +56,7 @@ export function ProjectGeneral({
             <Building2 size={17} className="text-primary" />
             Cliente mandante
           </h2>
-          {!locked && (
+          {!locked && !isAdditional && (
             <div className="flex flex-wrap gap-2">
               {draft.client && (
                 <button
@@ -91,7 +92,7 @@ export function ProjectGeneral({
             El cliente y la modalidad de pago están bloqueados porque hay facturas activas.
           </p>
         )}
-        {choosing && !locked && (
+        {choosing && !locked && !isAdditional && (
           <ClientList
             onSelect={(client) => {
               change({ client });
@@ -107,10 +108,13 @@ export function ProjectGeneral({
             label="N.º de folio"
             required
             inputMode="numeric"
-            disabled={editing}
+            disabled={editing || isAdditional}
             value={draft.sheet}
             onChange={(e) => change({ sheet: e.target.value })}
           />
+          {!!draft.additional_number && (
+            <Field label="Número adicional" disabled value={draft.additional_number} />
+          )}
           <Field
             label="Fecha comercial"
             type="date"
@@ -126,12 +130,17 @@ export function ProjectGeneral({
               onChange={(e) => change({ status: e.target.value as ProjectStatus })}
             >
               {Object.entries(projectStatuses).map(([id, name]) => (
-                <option key={id} value={id} disabled={id === 'PAID' && !editing}>
+                <option key={id} value={id} disabled={id === 'PAID'}>
                   {name}
                 </option>
               ))}
             </select>
           </label>
+          {editing && draft.status !== 'PAID' && (
+            <p className="text-caption text-muted sm:col-span-2 lg:col-span-3">
+              Para cerrar el folio como pagado, usa la confirmación de cierre en su ficha.
+            </p>
+          )}
           <div className="sm:col-span-2 lg:col-span-3">
             <Field
               label="Título del proyecto"
@@ -380,7 +389,7 @@ export function ProjectReview({ draft }: { draft: ProjectDraft }) {
     <section className="card space-y-3 bg-surface">
       <h2 className="section-title">
         <CalendarDays size={16} className="text-primary" />
-        Revisión del folio #{draft.sheet}
+        Revisión del folio {draft.additional_number ? `${draft.sheet}-${draft.additional_number}` : draft.sheet}
       </h2>
       <div className="wrap-anywhere">
         <strong>{draft.title}</strong>

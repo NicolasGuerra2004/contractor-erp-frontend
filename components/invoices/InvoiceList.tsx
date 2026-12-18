@@ -1,5 +1,5 @@
 import { paymentLabel } from '../projects/budget';
-import type { ProjectRecord } from '../../types/project.types';
+import { projectFolio, type ProjectRecord } from '../../types/project.types';
 import { Link } from 'react-router-dom';
 import type { ProjectRef } from '../../types/finance.types';
 import { useQuery } from '@tanstack/react-query';
@@ -111,7 +111,7 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
                   </span>
                 </div>
               )}
-              {invoice && !invoice.is_draft && plan && billed !== plan.amount && (
+              {!project.active_closure_adjustment && invoice && !invoice.is_draft && plan && billed !== plan.amount && (
                 <p className="text-xs text-warning">El monto facturado difiere del previsto.</p>
               )}
               <div className="flex flex-wrap gap-2">
@@ -231,7 +231,7 @@ export function InvoiceList({
                     <InvoiceBadge invoice={i} />
                     {!projectId && (
                       <Link className="text-link" to={'/folios/detalle/' + i.project.id}>
-                        Folio #{i.project.sheet} · {i.project.client.name}
+                        Folio #{projectFolio(i.project)} · {i.project.client.name}
                       </Link>
                     )}
                   </div>
@@ -288,7 +288,7 @@ export function InvoiceList({
                     {i.pdf_path ? (
                       <DownloadButton
                         name={
-                          'Folio-' + i.project.sheet + '_Factura-' + (i.sii_number ?? 'Borrador')
+                          'Folio-' + projectFolio(i.project) + '_Factura-' + (i.sii_number ?? 'Borrador')
                         }
                         path={i.pdf_path}
                         folder="invoices"

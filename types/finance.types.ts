@@ -2,7 +2,14 @@ import type { Project } from './project.types';
 
 export type ProjectRef = Pick<
   Project,
-  'id' | 'version' | 'sheet' | 'title' | 'payment_modality' | 'payment_plan'
+  | 'id'
+  | 'version'
+  | 'sheet'
+  | 'additional_number'
+  | 'commercial_sheet'
+  | 'title'
+  | 'payment_modality'
+  | 'payment_plan'
 >;
 
 export interface Amounts {

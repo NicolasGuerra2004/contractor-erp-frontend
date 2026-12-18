@@ -120,6 +120,33 @@ export function getApiErrorMessage(error: unknown): string {
         return 'No se pudo comprobar el almacenamiento de documentos. Inténtalo de nuevo más tarde.';
       return 'El servicio no está disponible. Inténtalo de nuevo más tarde.';
     case 400:
+      switch (error.response.data?.code) {
+        case 'NO_ISSUED_INVOICE':
+          return 'Emite una factura con número SII antes de cerrar.';
+        case 'UNPAID_INVOICE':
+          return 'Hay facturas sin cobrar. Registra cada pago antes de cerrar.';
+        case 'INVOICE_PDF':
+          return 'Falta un PDF de factura. Adjunta el documento en la ficha y vuelve a intentar el cierre.';
+        case 'OUTSIDE_TOLERANCE':
+          return 'La diferencia supera $1.000. Revisa el presupuesto y las facturas pagadas.';
+      }
+      if (/expected_version/.test(message))
+        return 'Falta una versión válida del registro. Recarga la ficha.';
+      if (/additional project/i.test(message))
+        return 'Revisa los adicionales del folio. Deben conservar el mismo cliente y número base y vincularse al original.';
+      if (/adjustment|billing difference/i.test(message))
+        return 'Revisa la diferencia actual y confirma el importe exacto con un motivo de hasta 500 caracteres.';
+      if (
+        /work_completed_confirmation|work completion|work is finished|complete the work/i.test(
+          message,
+        )
+      )
+        return 'Marca el trabajo como completado y confirma su ejecución al cerrar como pagado.';
+      if (/reopen the paid/i.test(message))
+        return 'Reabre el folio antes de cambiar su saldo aceptado.';
+      if (/status must/.test(message)) return 'Selecciona un estado válido.';
+      if (/should not exist/.test(message))
+        return 'La solicitud incluye campos que el servidor no admite. Recarga la aplicación y revisa su versión.';
       if (/Historical installment/i.test(message))
         return 'Se debe conservar la tercera cuota histórica de este folio.';
       if (/payment[ _]plan/i.test(message))
@@ -167,7 +194,11 @@ export function getApiErrorMessage(error: unknown): string {
       if (/email/i.test(message)) return 'Revisa el formato del correo electrónico.';
       if (url.startsWith('/files/'))
         return 'El servidor rechazó el archivo. Verifica que sea un PDF, JPG, PNG o WEBP válido.';
-      return 'Revisa los datos ingresados e inténtalo de nuevo.';
+      if (url.startsWith('/projects'))
+        return 'No se pudo guardar el folio. Revisa el cliente, el título, la fecha y el estado seleccionado.';
+      if (url.startsWith('/invoices'))
+        return 'Revisa el número SII, la cuota, las fechas y los importes de la factura.';
+      return 'El servidor rechazó los datos. Revisa los campos obligatorios y sus formatos.';
     case 413:
       return 'El archivo supera el límite de 10 MiB.';
     case 401:

@@ -8,10 +8,11 @@ import { chromium } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { extractInvoice } from '../utils/extract.ts';
 
+import { syntheticPdfs } from './synthetic-pdf.mjs';
 const dir = process.env.ERP_SAMPLE_DIR;
 test(
   'Edge · folio, reintento, previsualización, descarga, alertas e importación SII',
-  { skip: !dir, timeout: 90000 },
+  { timeout: 90000 },
   async () => {
     const csp = readFileSync(join(process.env.ERP_BUILD_DIR ?? 'dist', '_headers'), 'utf8').match(
       /Content-Security-Policy: (.+)/,
@@ -35,10 +36,13 @@ test(
       page.setDefaultTimeout(6000);
       page.on('dialog', (dialog) => void dialog.accept());
       const budgets = [],
-        files = readdirSync(dir).filter((f) => /\.pdf$/i.test(f));
+        files = dir
+          ? readdirSync(dir)
+              .filter((f) => /\.pdf$/i.test(f))
+              .map((f) => readFileSync(join(dir, f)))
+          : syntheticPdfs;
       let invoice, parsed;
-      for (const name of files) {
-        const buffer = readFileSync(join(dir, name));
+      for (const buffer of files) {
         const task = getDocument({ data: new Uint8Array(buffer), verbosity: 0 });
         const doc = await task.promise;
         const pdf = { name: 'sample.pdf', mimeType: 'application/pdf', buffer };
@@ -297,7 +301,10 @@ test(
           await page.setViewportSize({ width: 1366, height: 768 });
         }
         assert.ok((await field('Total (CLP)').inputValue()) === parsed.total_amount);
-        assert.ok(!(await field('Orden de compra (opcional)').inputValue()));
+        assert.equal(
+          await field('Orden de compra (opcional)').inputValue(),
+          parsed.purchase_order_number,
+        );
         await page.getByLabel(/Plazo desde emisión/).selectOption('90');
         assert.ok((await field('Vencimiento').inputValue()) === dueFrom(parsed.issue_date, 90));
         step = 'guardar factura · ' + entry;

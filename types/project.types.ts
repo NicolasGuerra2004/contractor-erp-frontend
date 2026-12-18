@@ -35,6 +35,8 @@ export interface PlannedPayment {
 export interface ProjectInput {
   client_id: string;
   sheet: number;
+  additional_number?: number;
+  parent_project_id?: string;
   title: string;
   work_place?: string | null;
   assignee?: string | null;
@@ -52,13 +54,30 @@ export interface ProjectInput {
   details?: BudgetItem[];
 }
 
-export type ProjectPatch = Partial<Omit<ProjectInput, 'sheet'>>;
+export type ProjectPatch = Partial<
+  Omit<ProjectInput, 'sheet' | 'additional_number' | 'parent_project_id'>
+> & {
+  work_completed_confirmation?: boolean;
+  adjustment_confirmation?: { amount: number; reason: string };
+};
 
 export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
   id: string;
   version: number;
+  additional_number: number;
+  commercial_sheet: string;
   client: Client;
   pdf_path?: string | null;
+  parent_project?: Pick<Project, 'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'> | null;
+  related_projects?: (Pick<Project, 'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'> & {
+    client?: Client;
+  })[];
+  active_closure_adjustment?: {
+    difference: number;
+    reason: string;
+    accepted_at: string;
+    active: boolean;
+  } | null;
 }
 
 export interface ProjectRecord extends Project {
@@ -70,10 +89,24 @@ export interface ProjectRecord extends Project {
     gross: number;
     invoiced: number;
     paid: number;
+    difference: number;
     missing: number;
     settled: boolean;
     pending_invoice: number;
     pending_payment: number;
     can_close: boolean;
+    can_close_with_adjustment: boolean;
   };
+  active_closure_adjustment?: Project['active_closure_adjustment'];
+}
+
+export function projectFolio(project: {
+  sheet: number;
+  additional_number?: number;
+  commercial_sheet?: string;
+}) {
+  return (
+    project.commercial_sheet ??
+    (project.additional_number ? `${project.sheet}-${project.additional_number}` : String(project.sheet))
+  );
 }

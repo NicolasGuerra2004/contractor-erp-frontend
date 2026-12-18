@@ -18,9 +18,24 @@ const projectFields = {
 } as const;
 type ProjectFields = typeof projectFields;
 export type ProjectReport = {
-  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'status' | 'client'>;
+  project: Pick<
+    Project,
+    | 'id'
+    | 'version'
+    | 'sheet'
+    | 'additional_number'
+    | 'commercial_sheet'
+    | 'title'
+    | 'status'
+    | 'client'
+  >;
 } & {
-  [Group in keyof ProjectFields]: Record<ProjectFields[Group][number], number>;
+  costs: Record<ProjectFields['costs'][number], number>;
+  profitability: Record<ProjectFields['profitability'][number], number>;
+  billing: Record<ProjectFields['billing'][number], number> & {
+    accepted_adjustment: Project['active_closure_adjustment'];
+    administrative_balance: number;
+  };
 };
 
 export async function getProjectReport(id: string, signal: AbortSignal) {
@@ -73,8 +88,13 @@ export type DashboardReport = { period: string } & {
   [Group in keyof Fields]: Record<Fields[Group][number], number>;
 };
 
-function checkNumbers(values: Record<string, number>, keys: readonly string[]) {
-  if (!keys.every((key) => Number.isSafeInteger(values?.[key]))) {
+function checkNumbers(values: object, keys: readonly string[]) {
+  if (
+    !keys.every((key) => {
+      const value = Reflect.get(values, key);
+      return typeof value === 'number' && Number.isSafeInteger(value);
+    })
+  ) {
     throw new Error('Reporte incompleto');
   }
 }
@@ -135,7 +155,16 @@ export interface CollectionItem extends Pick<
   | 'total_amount'
 > {
   invoice_id: string;
-  project: Pick<Project, 'id' | 'version' | 'sheet' | 'title' | 'payment_modality'>;
+  project: Pick<
+    Project,
+    | 'id'
+    | 'version'
+    | 'sheet'
+    | 'additional_number'
+    | 'commercial_sheet'
+    | 'title'
+    | 'payment_modality'
+  >;
   client: Pick<Client, 'id' | 'rut' | 'name' | 'email'>;
   is_overdue: boolean;
   days_overdue: number;

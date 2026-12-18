@@ -9,6 +9,13 @@ import { Dialog } from '../ui/Dialog';
 
 const invoiceGroups = [
   { kind: 'overdue', title: 'Facturas vencidas', color: 'text-error' },
+  { kind: 'plan_overdue', title: 'Cuotas atrasadas sin facturar', color: 'text-error' },
+  { kind: 'plan_soon', title: 'Cuotas por facturar en 7 días', color: 'text-warning' },
+  { kind: 'plan_undated', title: 'Cuotas sin fecha', color: 'text-warning' },
+  { kind: 'partial', title: 'Facturación parcial', color: 'text-warning' },
+  { kind: 'missing_pdf', title: 'Facturas sin PDF', color: 'text-warning' },
+  { kind: 'missing_order', title: 'Revisar orden de compra', color: 'text-warning' },
+  { kind: 'adjustable', title: 'Cierre con ajuste', color: 'text-primary' },
   { kind: 'today', title: 'Vencen hoy', color: 'text-warning' },
   { kind: 'soon', title: 'Próximos 7 días', color: 'text-primary' },
   { kind: 'unbilled', title: 'Completados sin factura', color: 'text-warning' },
@@ -84,19 +91,35 @@ function AlertsDialog({ close, kind }: { close: () => void; kind?: Alert['kind']
                   </Link>
                 ) : (
                   <Link
-                    key={a.invoice_id ?? a.id}
+                    key={[a.id, a.invoice_id, a.installment].join('-')}
                     to={'/folios/detalle/' + a.id}
-                    state={{ invoiceId: a.invoice_id }}
+                    state={{
+                      invoiceId: a.invoice_id,
+                      installment: a.installment,
+                      addOrder: a.kind === 'missing_order',
+                      attachInvoice: a.kind === 'missing_pdf',
+                      billing: ['unbilled', 'partial'].includes(a.kind),
+                    }}
                     onClick={close}
                     className="block border-b border-line/60 py-2 hover:text-primary"
                   >
                     <strong>
-                      Folio #{a.sheet}
+                      Folio {a.commercial_sheet ?? a.sheet}
+                      {a.installment ? ' · Cuota ' + a.installment : ''}
+                      {a.amount != null && a.kind !== 'settled' ? ' · ' + money(a.amount) : ''}
+                      {a.expected_date ? ' · ' + dueDate(a.expected_date) : ''}
                       {a.sii_number ? ' · Factura ' + a.sii_number : ''}
                     </strong>
                     <p className="text-sm">
                       {
                         {
+                          missing_pdf: 'Adjuntar PDF de factura',
+                          missing_order: 'Sin orden registrada. Adjunta una si corresponde.',
+                          adjustable: 'Revisar y confirmar el ajuste de cierre',
+                          partial: 'Revisar el saldo por facturar',
+                          plan_overdue: 'Fecha prevista superada. Revisar facturación.',
+                          plan_soon: 'Preparar la factura de esta cuota',
+                          plan_undated: 'Revisar cuota sin fecha prevista',
                           today: 'Vence hoy',
                           soon: 'Vence en ' + a.days + (a.days === 1 ? ' día' : ' días'),
                           overdue:
@@ -136,6 +159,8 @@ export function DailyTasks({ unbilled }: { unbilled: number }) {
               group.kind === 'unbilled'
                 ? unbilled
                 : alerts.data?.filter((a) => a.kind === group.kind).length;
+            if (!total && !['soon', 'today', 'overdue', 'unbilled', 'settled'].includes(group.kind))
+              return null;
             const body = (
               <>
                 <span
