@@ -23,6 +23,7 @@ export interface ItemDraft {
 
 export interface ProjectDraft {
   client: Client | null;
+  requires_order?: boolean | null;
   sheet: string;
   additional_number?: number;
   parent_project_id?: string;
@@ -50,6 +51,7 @@ export interface ProjectDraft {
 export function initialDraft(project?: ProjectRecord): ProjectDraft {
   return {
     client: project?.client ?? null,
+    requires_order: project?.requires_order,
     sheet: String(project?.sheet ?? ''),
     additional_number: project?.additional_number || undefined,
     parent_project_id: project?.parent_project?.id,
@@ -99,6 +101,7 @@ export function additionalProjectDraft(parent: ProjectRecord): ProjectDraft {
   return {
     ...initialDraft(),
     client: parent.client,
+    requires_order: parent.client.requires_order,
     sheet: String(parent.sheet),
     additional_number: nextAvailableAdditionalNumber(
       (parent.related_projects ?? []).map((item) => item.additional_number),
@@ -295,6 +298,7 @@ export function projectInput(draft: ProjectDraft): ProjectInput {
   if (!draft.client) throw new Error('Falta el cliente');
   return {
     client_id: draft.client.id,
+    ...(draft.requires_order != null && { requires_order: draft.requires_order }),
     sheet: Number(draft.sheet),
     ...(draft.additional_number
       ? {
@@ -346,7 +350,7 @@ export function projectChanges(initial: ProjectDraft, input: ProjectInput): Proj
     if (key === 'work_place' || key === 'assignee') changes[key] = input[key] ?? null;
     else Object.assign(changes, { [key]: input[key] });
   }
-  // Ambos arreglos provienen del mismo serializador, sin IDs ni metadatos de TypeORM.
+  // Both arrays use the same serializer without IDs or ORM metadata.
   if (JSON.stringify(input.details) !== JSON.stringify(original.details))
     changes.details = input.details;
   return changes;

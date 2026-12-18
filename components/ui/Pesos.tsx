@@ -11,7 +11,7 @@ export function Pesos({
 }) {
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  // Al quitar los separadores de miles se pierde la selección del valor anterior.
+  // Removing thousands separators clears the previous selection.
   useLayoutEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);

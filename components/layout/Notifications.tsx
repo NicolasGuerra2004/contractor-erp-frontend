@@ -1,17 +1,19 @@
-import { recurrences, serviceNames } from '../../types/debt.types';
-import { money, dueDate, periodLabel } from '../dashboard/format';
 import { useQuery } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { notificationQuery as options, type Alert } from '../../api/notifications';
 import { Dialog } from '../ui/Dialog';
+
+const AlertList = lazy(async () => ({ default: (await import('./AlertList')).AlertList }));
 
 const invoiceGroups = [
   { kind: 'overdue', title: 'Facturas vencidas', color: 'text-error' },
   { kind: 'plan_overdue', title: 'Cuotas atrasadas sin facturar', color: 'text-error' },
   { kind: 'plan_soon', title: 'Cuotas por facturar en 7 días', color: 'text-warning' },
   { kind: 'plan_undated', title: 'Cuotas sin fecha', color: 'text-warning' },
+  { kind: 'link_order', title: 'Vincular OC', color: 'text-warning' },
+  { kind: 'excess', title: 'Exceso de facturación', color: 'text-error' },
   { kind: 'partial', title: 'Facturación parcial', color: 'text-warning' },
   { kind: 'missing_pdf', title: 'Facturas sin PDF', color: 'text-warning' },
   { kind: 'missing_order', title: 'Revisar orden de compra', color: 'text-warning' },
@@ -46,97 +48,18 @@ function AlertsDialog({ close, kind }: { close: () => void; kind?: Alert['kind']
             No se pudieron actualizar. Reintentar
           </button>
         )}
-        {alerts.data && !alerts.data.some((a) => !kind || kind === a.kind) && (
-          <p>Sin recordatorios pendientes.</p>
+        <Link className="text-link" to="/alertas" onClick={close}>
+          Ver todas las alertas
+        </Link>
+        {alerts.data && (
+          <Suspense fallback={<p role="status">Cargando avisos…</p>}>
+            <AlertList
+              compact
+              rows={alerts.data.filter((a) => !kind || a.kind === kind)}
+              close={close}
+            />
+          </Suspense>
         )}
-        {[...invoiceGroups, ...accountGroups].map((group) => {
-          const rows = alerts.data?.filter((a) => a.kind === group.kind);
-          if (!rows?.length || (kind && kind !== group.kind)) return null;
-          return (
-            <section key={group.kind}>
-              <h3 className={'font-bold ' + group.color}>
-                {group.title} · {rows.length}
-              </h3>
-              {rows.map((a) =>
-                a.account ? (
-                  <Link
-                    key={a.id}
-                    to="/gastos"
-                    onClick={close}
-                    state={
-                      a.kind === 'account_missing'
-                        ? undefined
-                        : { period: a.account.period, accountId: a.id }
-                    }
-                    className="block border-b border-line/60 py-2 hover:text-primary"
-                  >
-                    <strong>
-                      {[
-                        serviceNames[a.account.service_type],
-                        a.account.provider,
-                        a.account.account_number,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </strong>
-                    <p className="text-sm">
-                      {a.kind === 'account_missing'
-                        ? 'Usar datos de ' + periodLabel(a.account.period).toLowerCase()
-                        : recurrences[a.account.recurrence] +
-                          ' · ' +
-                          money(a.account.amount) +
-                          (a.kind === 'account_overdue' ? ' · Venció ' : ' · Vence ') +
-                          dueDate(a.account.due_date)}
-                    </p>
-                  </Link>
-                ) : (
-                  <Link
-                    key={[a.id, a.invoice_id, a.installment].join('-')}
-                    to={'/folios/detalle/' + a.id}
-                    state={{
-                      invoiceId: a.invoice_id,
-                      installment: a.installment,
-                      addOrder: a.kind === 'missing_order',
-                      attachInvoice: a.kind === 'missing_pdf',
-                      billing: ['unbilled', 'partial'].includes(a.kind),
-                    }}
-                    onClick={close}
-                    className="block border-b border-line/60 py-2 hover:text-primary"
-                  >
-                    <strong>
-                      Folio {a.commercial_sheet ?? a.sheet}
-                      {a.installment ? ' · Cuota ' + a.installment : ''}
-                      {a.amount != null && a.kind !== 'settled' ? ' · ' + money(a.amount) : ''}
-                      {a.expected_date ? ' · ' + dueDate(a.expected_date) : ''}
-                      {a.sii_number ? ' · Factura ' + a.sii_number : ''}
-                    </strong>
-                    <p className="text-sm">
-                      {
-                        {
-                          missing_pdf: 'Adjuntar PDF de factura',
-                          missing_order: 'Sin orden registrada. Adjunta una si corresponde.',
-                          adjustable: 'Revisar y confirmar el ajuste de cierre',
-                          partial: 'Revisar el saldo por facturar',
-                          plan_overdue: 'Fecha prevista superada. Revisar facturación.',
-                          plan_soon: 'Preparar la factura de esta cuota',
-                          plan_undated: 'Revisar cuota sin fecha prevista',
-                          today: 'Vence hoy',
-                          soon: 'Vence en ' + a.days + (a.days === 1 ? ' día' : ' días'),
-                          overdue:
-                            'Vencida hace ' +
-                            Math.abs(a.days ?? 0) +
-                            (a.days === -1 ? ' día' : ' días'),
-                          unbilled: 'Completado sin factura',
-                          settled: 'Facturas pagadas. Revisa los PDF y el cierre del folio.',
-                        }[a.kind]
-                      }
-                    </p>
-                  </Link>
-                ),
-              )}
-            </section>
-          );
-        })}
       </div>
     </Dialog>
   );
@@ -156,9 +79,8 @@ export function DailyTasks({ unbilled }: { unbilled: number }) {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           {invoiceGroups.map((group) => {
             const total =
-              group.kind === 'unbilled'
-                ? unbilled
-                : alerts.data?.filter((a) => a.kind === group.kind).length;
+              alerts.data?.filter((a) => a.kind === group.kind).length ??
+              (group.kind === 'unbilled' ? unbilled : undefined);
             if (!total && !['soon', 'today', 'overdue', 'unbilled', 'settled'].includes(group.kind))
               return null;
             const body = (
@@ -215,7 +137,7 @@ export function DailyTasks({ unbilled }: { unbilled: number }) {
 
 export function Notifications() {
   const [open, setOpen] = useState(false);
-  const alerts = useQuery({ ...options, refetchInterval: 30 * 60000 });
+  const alerts = useQuery(options);
   return (
     <>
       <button
@@ -225,7 +147,7 @@ export function Notifications() {
       >
         <Bell size={18} />
         <span className="rounded-full bg-primary px-1.5 text-xs font-bold text-card">
-          {alerts.error ? '!' : (alerts.data?.length ?? '…')}
+          {alerts.error ? '!' : (alerts.data?.filter((a) => !a.state).length ?? '…')}
         </span>
       </button>
       {open && <AlertsDialog close={() => setOpen(false)} />}

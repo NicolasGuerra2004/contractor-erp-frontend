@@ -16,7 +16,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-test('presupuesto automático con partidas jerárquicas, ediciones, recargo fijo y 0%', () => {
+test('automatic budgets handle nested items, edits, fixed markup and zero percent', () => {
   const line = {
     item_number: '1.1',
     unit: 'GL',
@@ -43,13 +43,13 @@ test('presupuesto automático con partidas jerárquicas, ediciones, recargo fijo
   assert.equal(withVat(110), 131);
   assert.ok(validateBudget({ ...draft, details: [] }));
 });
-test('vencimientos civiles a 30, 60 y 90 días', () => {
+test('civil due dates at 30, 60 and 90 days', () => {
   assert.deepEqual(
     [30, 60, 90].map((n) => dueFrom('2026-12-14', n)),
     ['2027-01-13', '2027-02-12', '2027-03-14'],
   );
 });
-test('una HES no es una orden y el PDF puede informar ceros', () => {
+test('HES is not a purchase order and PDF amounts may be zero', () => {
   const rows = (values) => values.map((text, i) => ({ text, y: 500 - i * 14, x: 12 }));
   const data = extractInvoice(
     rows([
@@ -77,7 +77,7 @@ test('una HES no es una orden y el PDF puede informar ceros', () => {
 
 const samples = process.env.ERP_SAMPLE_DIR;
 test(
-  'PDF reales externos con dos formatos y copia cedible sin duplicación',
+  'external PDF samples cover two layouts and avoid duplicating the transferable copy',
   { skip: !samples },
   async () => {
     const formats = new Set();
@@ -141,7 +141,7 @@ test(
   },
 );
 
-test('informa si el PDF desapareció o si el almacenamiento no responde', async () => {
+test('reports missing PDFs separately from unavailable storage', async () => {
   const { getApiErrorMessage } = await import('../api/erpApi.ts');
   const message = (status, message) =>
     getApiErrorMessage({
@@ -153,7 +153,7 @@ test('informa si el PDF desapareció o si el almacenamiento no responde', async 
   assert.match(message(503, 'Document storage unavailable'), /comprobar el almacenamiento/);
 });
 
-test('el recargo inicial es 20 %, acepta 0 y conserva el desglose original en ambos modos', () => {
+test('markup defaults to 20 percent, accepts zero and preserves both original breakdowns', () => {
   const draft = initialDraft();
   assert.equal(draft.percent, '20');
   const row = {
@@ -183,7 +183,7 @@ test('el recargo inicial es 20 %, acepta 0 y conserva el desglose original en am
     /precio unitario/,
   );
 });
-test('los vencimientos usan días civiles y los próximos siete no incluyen hoy', () => {
+test('the next seven civil days exclude today', () => {
   const items = ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-07', '2027-01-08'].map(
     (due_date, i) => ({ due_date, is_overdue: i === 0 }),
   );
@@ -195,13 +195,13 @@ test('los vencimientos usan días civiles y los próximos siete no incluyen hoy'
   assert.equal(match('current').length, 4);
   assert.equal(match('all').length, 5);
 });
-test('los nombres de descarga solo contienen un nombre válido para Windows y la extensión del contenido', () => {
+test('download names use Windows-safe filenames and the content extension', () => {
   assert.equal(downloadName('Folio-7_Factura-93', 'application/pdf'), 'Folio-7_Factura-93.pdf');
   assert.equal(downloadName('COM1', 'image/jpeg'), 'Documento.jpg');
   assert.match(downloadName('../archivo: prueba|.exe', 'image/png'), /^[a-zA-Z0-9_-]+\.png$/);
 });
 
-test('un cambio en el folio o en finanzas invalida períodos, avisos, cartera y fichas de la sesión', async () => {
+test('folio and finance changes invalidate periods, alerts, portfolio and session records', async () => {
   const { QueryClient } = await import('@tanstack/react-query');
   const { refreshFinance } = await import('../components/finance/actions.ts');
   const { refreshProjects } = await import('../api/projects.ts');

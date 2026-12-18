@@ -1,4 +1,5 @@
 export interface ClientInput {
+  requires_order?: boolean;
   rut: string;
   name: string;
   email?: string | null;
@@ -6,6 +7,7 @@ export interface ClientInput {
 }
 
 export interface Client extends ClientInput {
+  updated_at?: string;
   id: string;
 }
 

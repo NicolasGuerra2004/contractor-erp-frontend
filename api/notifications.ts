@@ -4,6 +4,8 @@ import { erpApi } from './erpApi';
 type Account = Pick<Debt, 'period' | 'service_type' | 'provider' | 'account_number' | 'recurrence'>;
 export type Alert = {
   id: string;
+  occurrence?: string;
+  state?: 'seen' | 'hidden' | null;
   invoice_id: string | null;
   sii_number: number | null;
   days: number | null;
@@ -14,7 +16,7 @@ export type Alert = {
   | {
       account?: null;
       sheet: number;
-      commercial_sheet: string;
+      commercial_sheet: string | null;
       kind:
         | 'overdue'
         | 'soon'
@@ -23,6 +25,8 @@ export type Alert = {
         | 'settled'
         | 'adjustable'
         | 'missing_order'
+        | 'link_order'
+        | 'excess'
         | 'partial'
         | 'missing_pdf'
         | 'plan_overdue'
@@ -31,17 +35,19 @@ export type Alert = {
     }
   | {
       sheet: null;
+      commercial_sheet: null;
       kind: 'account_overdue' | 'account_today' | 'account_soon';
       account: Account & Pick<Debt, 'due_date' | 'amount'>;
     }
   | {
       sheet: null;
+      commercial_sheet: null;
       kind: 'account_missing';
       account: Account;
     }
 );
 
-export const notificationQuery = queryOptions({
+export const allNotifications = queryOptions({
   queryKey: ['reports', 'notifications'],
   queryFn: async ({ signal }) =>
     (
@@ -50,6 +56,14 @@ export const notificationQuery = queryOptions({
         params: { accounts: 1, details: 1 },
       })
     ).data,
-  staleTime: 5 * 60000,
+  staleTime: Infinity,
   retry: false,
 });
+export const notificationQuery = {
+  ...allNotifications,
+  select: (rows: Alert[]) => rows.filter((a) => a.state !== 'hidden'),
+};
+
+export async function setPreference(occurrence: string, state: 'active' | 'seen' | 'hidden') {
+  await erpApi.patch('/reports/notifications', { occurrence, state });
+}

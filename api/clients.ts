@@ -18,8 +18,11 @@ export async function getClient(term: string, signal: AbortSignal) {
   return (await erpApi.get<Client>(`/clients/${encodeURIComponent(term)}`, { signal })).data;
 }
 
-export async function saveClient(input: ClientInput, id?: string) {
-  if (id) return (await erpApi.patch<Client>(`/clients/${id}`, input)).data;
+export async function saveClient(input: ClientInput, id?: string, updatedAt?: string) {
+  if (id)
+    return (
+      await erpApi.patch<Client>(`/clients/${id}`, { ...input, expected_updated_at: updatedAt })
+    ).data;
   return (await erpApi.post<Client>('/clients', input)).data;
 }
 

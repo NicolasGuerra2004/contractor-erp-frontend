@@ -8,7 +8,7 @@ import { santiagoToday } from '../utils/values.ts';
 import { dueFrom } from '../components/finance/forms.ts';
 
 test(
-  'Edge · dashboard, navegación, filtros, cobro, cierre y resoluciones con datos ficticios',
+  'Edge dashboard, navigation, filters, collections, closure and viewport sizes with synthetic data',
   { timeout: 90000 },
   async () => {
     const csp = readFileSync(join(process.env.ERP_BUILD_DIR ?? 'dist', '_headers'), 'utf8').match(
@@ -143,6 +143,8 @@ test(
         fail = true,
         closes = 0,
         payments = 0;
+      let difference = 0;
+      let lastClosure;
       const closed = () => work.status === 'PAID';
       const paid = () => invoice.status === 'PAID';
       const body = () => ({
@@ -159,16 +161,17 @@ test(
           pending_payment: paid() ? 0 : 1142400,
           missing: 0,
           settled: paid(),
-          difference: 0,
-          can_close: paid(),
-          can_close_with_adjustment: false,
+          difference,
+          can_close: paid() && !difference,
+          can_close_with_adjustment: paid() && !!difference && Math.abs(difference) <= 1000,
         },
       });
       await page.route('**/*', async (route) => {
         const req = route.request(),
           url = new URL(req.url());
         if (url.origin === base) return route.continue();
-        if (url.origin !== 'http://localhost:3000') return route.abort();
+        if (!['http://localhost:3000', 'http://127.0.0.1:3273'].includes(url.origin))
+          return route.abort();
         const path = url.pathname.slice('/api/v1/'.length),
           params = url.searchParams,
           status = params.get('status');
@@ -338,10 +341,15 @@ test(
         if (path === 'projects/demo') {
           if (req.method() === 'PATCH') {
             const input = req.postDataJSON();
-            if (input.expected_version !== 1 || input.status !== 'PAID' || !paid())
+            if (input.status === 'COMPLETED' && input.expected_version === work.version) {
+              Object.assign(work, { status: 'COMPLETED', version: work.version + 1 });
+              return send(body());
+            }
+            lastClosure = input;
+            if (input.expected_version !== work.version || input.status !== 'PAID' || !paid())
               return send({}, 409);
             if (!closes++) return send({ message: 'Paid project invoice PDF unavailable' }, 400);
-            Object.assign(work, { status: 'PAID', version: 2 });
+            Object.assign(work, { status: 'PAID', version: work.version + 1 });
           } else detailReads++;
           return send(body());
         }
@@ -432,18 +440,26 @@ test(
       await click('Registrar pago');
       await click('Confirmar pago');
       await visible('Pago registrado.');
+      await visible('Confirmar cierre del folio');
+      assert.equal(await page.getByRole('dialog').getByRole('checkbox').count(), 0);
+      await click('Ahora no');
       await page.getByLabel('Filtrar facturas').selectOption('PAID');
       await visible('Factura N.º 731');
       assert.equal(payments, 1);
       await page.getByRole('link', { name: /Folio #1045/ }).click();
       await click('Cerrar como pagado');
       await visible('Confirmar cierre del folio');
-      await page.getByRole('checkbox').check();
+      assert.equal(await page.getByLabel('Motivo del ajuste').count(), 0);
       const closure = page.getByRole('dialog', { name: 'Cerrar folio' });
-      await closure.getByRole('button', { name: 'Cerrar como pagado' }).click();
+      await closure.getByRole('button', { name: 'Cerrar folio' }).click();
       await page.getByText(/Falta un PDF/).waitFor();
-      await closure.getByRole('button', { name: 'Cerrar como pagado' }).click();
+      await closure.getByRole('button', { name: 'Cerrar folio' }).click();
       await visible('Estado actualizado.');
+      assert.deepEqual(lastClosure, {
+        status: 'PAID',
+        expected_version: 1,
+        work_completed_confirmation: true,
+      });
       await nav('Inicio');
       await visible('Sin facturas pendientes de cobro.');
       assert.ok(alerts >= 3 && closed());
@@ -500,7 +516,7 @@ test(
       await click('Registrar manualmente');
       await page.getByLabel('Buscar folio, título o cliente').fill('1045');
       await page.getByRole('button', { name: /#1045 · Renovación/ }).click();
-      await page.getByText(/Cuota reservada/).waitFor();
+      await page.getByText(/Saldo por facturar/).waitFor();
       await capture('factura-movil');
       await click('Cancelar');
       await click('Abrir menú');
@@ -590,7 +606,7 @@ test(
       assert.equal(await amount('IVA').inputValue(), '10');
       await amount('IVA').fill('9');
       assert.equal(await amount('Total').inputValue(), '59');
-      await click('Restaurar importes del plan');
+      await click('Usar saldo por facturar');
       assert.equal(await amount('Neto').inputValue(), '720000');
       await click('Cancelar');
       await page.goto(base + '/folios?vista=tabla');
@@ -600,6 +616,46 @@ test(
       ]);
       assert.match(download.suggestedFilename(), /\.xlsx$/);
       assert.equal(readFileSync(await download.path()).toString('ascii', 0, 2), 'PK');
+      // The original card disappears from its column before the offer is accepted.
+      work.status = 'PENDING';
+      await page.goto(base + '/folios');
+      const status = page.getByLabel('Estado del folio 1045');
+      await status.selectOption('COMPLETED');
+      await click('Confirmar cambio');
+      await visible('Confirmar cierre del folio');
+      await click('Ahora no');
+      for (const path of ['/folios', '/folios?vista=tabla', '/folios/detalle/demo']) {
+        await page.goto(base + path);
+        await status.selectOption('PAID');
+        const dialog = page.getByRole('dialog', { name: 'Cerrar folio' });
+        await dialog.waitFor();
+        assert.equal(await dialog.locator('input,textarea').count(), 0);
+        assert.equal(page.url(), base + path);
+        await click('Ahora no');
+      }
+      difference = 1001;
+      await page.goto(base + '/folios');
+      await status.selectOption('PAID');
+      await visible('Pendientes para cerrar');
+      assert.equal(await page.getByLabel('Motivo del ajuste').count(), 0);
+      await click('Volver');
+      difference = 1000;
+      await page.goto(base + '/folios?vista=tabla');
+      await status.selectOption('PAID');
+      const adjustment = page.getByRole('dialog', { name: 'Cerrar folio con ajuste' });
+      const accept = adjustment.getByRole('button', { name: 'Cerrar con ajuste' });
+      await adjustment.getByLabel('Motivo del ajuste').fill('Redondeo');
+      assert.ok(await accept.isDisabled());
+      await adjustment.getByRole('checkbox').check();
+      await accept.click();
+      await adjustment.waitFor({ state: 'hidden' });
+      assert.deepEqual(lastClosure, {
+        expected_version: 3,
+        status: 'PAID',
+        work_completed_confirmation: true,
+        adjustment_confirmation: { amount: 1000, reason: 'Redondeo' },
+      });
+      assert.equal(payments, 1);
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();

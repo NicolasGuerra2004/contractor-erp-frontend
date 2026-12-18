@@ -1,8 +1,12 @@
-import { paymentLabel } from '../projects/budget';
+import { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Orders } from '../projects/Orders';
+import { Dialog } from '../ui/Dialog';
+import type { ExcessCalculation } from '../../types/finance.types';
+import { paymentLabel, withVat } from '../projects/budget';
 import { extractInvoice } from '../../utils/extract';
 import { projectFolio } from '../../types/project.types';
-import { isAmbiguousBaseReference, isExactInvoiceProjectMatch } from './project-selection';
-import { compactRut, validRut } from '../clients/rut';
+import { compareInvoiceProject } from './project-selection';
 import { dueFrom } from '../finance/forms';
 import { useQuery } from '@tanstack/react-query';
 import { projectQuery } from '../../api/projects';
@@ -11,7 +15,7 @@ import { getInvoice, createInvoice, updateInvoice } from '../../api/invoices';
 import { useFormState } from '../../context/sessionDraft';
 import type { InvoiceRecord, ProjectRef, Invoice } from '../../types/finance.types';
 import { paymentModes } from '../../types/project.types';
-import { civilDate, santiagoToday } from '../../utils/values';
+import { civilDate, MAX_INT32, santiagoToday } from '../../utils/values';
 import { money, dueDate } from '../dashboard/format';
 import type { Events } from '../finance/actions';
 import { AmountFields, ProjectPicker } from '../finance/Fields';
@@ -23,6 +27,7 @@ import {
   invoiceDraft,
   invoiceNetAmounts,
   planAmounts,
+  remainingToInvoice,
   invoiceError,
   invoiceInput,
   type CreditDraft,
@@ -59,12 +64,37 @@ function CreditFields({ value, change }: { value: CreditDraft; change: (v: Credi
   );
 }
 
-export function InvoiceDialog({
+type InvoiceProps = Events & {
+  project: ProjectRef | null;
+  invoice?: InvoiceRecord;
+  installment?: number;
+};
+export function InvoiceDialog(props: InvoiceProps) {
+  const [next, setNext] = useState({
+    project: props.project,
+    installment: props.installment,
+    sequence: 0,
+  });
+  return (
+    <InvoiceForm
+      key={next.sequence}
+      {...props}
+      {...next}
+      another={(project, installment) =>
+        setNext({ project, installment, sequence: next.sequence + 1 })
+      }
+    />
+  );
+}
+function InvoiceForm({
+  another,
   project,
   invoice,
   installment,
   ...events
-}: Events & { project: ProjectRef | null; invoice?: InvoiceRecord; installment?: number }) {
+}: InvoiceProps & { another: (project: ProjectRef, installment: number) => void }) {
+  const [orderOpen, setOrderOpen] = useState(false);
+  const orderGuard = useRef<(() => boolean) | null>(null);
   const [original, setOriginal] = useFormState('original-invoice', invoice);
   const [initial, setInitial] = useFormState('initial-invoice', () => ({
     ...invoiceDraft(project, original),
@@ -100,12 +130,22 @@ export function InvoiceDialog({
     plan?.[entered.installment_number - 1] ??
     (selected.data?.payment_modality === 'SINGLE_PAYMENT' && entered.installment_number === 1
       ? {
-          amount: selected.data.total_net + Math.round((selected.data.total_net * 19) / 100),
+          amount: withVat(selected.data.total_net),
           expected_date: null,
         }
       : undefined);
+  const remaining =
+    planned && selected.data
+      ? remainingToInvoice(
+          selected.data.invoices,
+          entered.installment_number,
+          planned.amount,
+          withVat(selected.data.total_net),
+          original?.id,
+        )
+      : 0;
   const suggestedAmounts =
-    planned && planned.amount <= 2147483647 ? planAmounts(planned.amount) : undefined;
+    remaining > 0 && remaining <= MAX_INT32 ? planAmounts(remaining) : undefined;
   const draft =
     amountSource === 'plan' && suggestedAmounts ? { ...entered, ...suggestedAmounts } : entered;
   const sameSheet = !!draft.project && projectFolio(draft.project) === imported?.sheet;
@@ -115,30 +155,12 @@ export function InvoiceDialog({
     staleTime: 15000,
   });
   const suggested = sameSheet ? selected.data : suggestion.data;
-  const ambiguousBase =
-    !!imported?.sheet && !!suggested && isAmbiguousBaseReference(imported.sheet, suggested);
-  const match =
-    imported &&
-    suggested &&
-    isExactInvoiceProjectMatch(imported.sheet, suggested) &&
-    validRut(imported.rut) &&
-    compactRut(suggested.client.rut) === compactRut(imported.rut)
-      ? suggested
-      : undefined;
   const folio = selected;
-  const different =
-    !!imported &&
-    !!folio.data &&
-    ((!!imported.rut && compactRut(imported.rut) !== compactRut(folio.data.client.rut)) ||
-      (!!imported.customer &&
-        imported.customer.toLocaleLowerCase('es').trim() !==
-          folio.data.client.name.toLocaleLowerCase('es').trim()));
-  const otherSheet =
-    !!imported?.sheet && !!folio.data && projectFolio(folio.data) !== imported.sheet;
-  const occupied = (n: number) =>
-    folio.data?.invoices.some(
-      (i) => i.id !== original?.id && i.status !== 'CANCELLED' && i.installment_number === n,
-    );
+  const { ambiguousBase, match, different, otherSheet } = compareInvoiceProject(
+    imported,
+    suggested,
+    selected.data,
+  );
   const cancelled = draft.status === 'CANCELLED';
   const mode = folio.data?.payment_modality ?? draft.project?.payment_modality;
   const single = mode === 'SINGLE_PAYMENT';
@@ -146,16 +168,21 @@ export function InvoiceDialog({
   const options = single ? [1] : mode === 'DOWN_PAYMENT' && !historicalThird ? [1, 2] : [1, 2, 3];
   const paymentChanged = !original && draft.status === 'PAID';
   function change(patch: Partial<InvoiceDraft>) {
-    if (patch.project) setConfirmed('');
+    if (patch.project) {
+      setConfirmed('');
+      if (patch.project.id !== projectId && !imported) patch.purchase_order_number = '';
+    }
     if (patch.issue_date !== undefined && term !== 'custom')
       patch.due_date = dueFrom(patch.issue_date, Number(term));
     set((old) => ({ ...old, ...patch }));
   }
   const input = invoiceInput(draft);
   const patch = changedFields(invoiceInput(initial), input);
-  async function save() {
-    if (!original) return createInvoice(input);
-    return Object.keys(patch).length ? updateInvoice(original, patch) : original;
+  async function save(excess_confirmation?: ExcessCalculation) {
+    if (!original) return createInvoice({ ...input, excess_confirmation });
+    return Object.keys(patch).length
+      ? updateInvoice(original, { ...patch, excess_confirmation })
+      : original;
   }
   async function reload() {
     const current = await getInvoice(original!.id);
@@ -179,6 +206,13 @@ export function InvoiceDialog({
   return (
     <RecordDialog
       {...events}
+      remoteChange={!!invoice && !!original && invoice.version > original.version}
+      another={
+        !original && draft.project
+          ? () => another(draft.project!, draft.installment_number)
+          : undefined
+      }
+      paidProject={draft.status === 'PAID' ? projectId : undefined}
       importInvoice={
         original
           ? undefined
@@ -224,8 +258,24 @@ export function InvoiceDialog({
         if (error || cancelled) return error;
         if (!folio.data || folio.error || folio.isFetching)
           return 'Espera a que se comprueben las cuotas del folio.';
-        if (occupied(draft.installment_number))
-          return 'Esta cuota ya tiene una factura activa o un borrador. Selecciona otra cuota.';
+        const changedLink =
+          !original ||
+          (!!input.sii_number && !original.sii_number) ||
+          original.project.id !== projectId ||
+          input.purchase_order_number !== (original.purchase_order_number ?? null);
+        if (
+          changedLink &&
+          input.purchase_order_number &&
+          !folio.data.orders.some((o) => o.number === input.purchase_order_number)
+        )
+          return 'Registra la OC en este folio o quita el número leído si no corresponde.';
+        if (
+          changedLink &&
+          folio.data.requires_order &&
+          input.sii_number &&
+          !input.purchase_order_number
+        )
+          return 'Registra y selecciona la orden de compra antes de emitir.';
       }}
       save={save}
       confirm={
@@ -386,7 +436,11 @@ export function InvoiceDialog({
         />
         <Field
           list="orders"
-          label="Orden de compra (opcional)"
+          label={
+            folio.data?.requires_order
+              ? 'Orden de compra obligatoria al emitir'
+              : 'Orden de compra (opcional)'
+          }
           maxLength={50}
           value={draft.purchase_order_number}
           onChange={(e) => change({ purchase_order_number: e.target.value })}
@@ -396,6 +450,41 @@ export function InvoiceDialog({
             <option key={o.id} value={o.number} />
           ))}
         </datalist>
+        {folio.data && (
+          <div className="self-end">
+            <button type="button" className="text-link" onClick={() => setOrderOpen(true)}>
+              Registrar OC con PDF
+            </button>
+            {folio.data.requires_order && !folio.data.orders.length && (
+              <p className="notice">
+                Solicita la OC. Mientras tanto puedes guardar un borrador sin SII.
+              </p>
+            )}
+            {orderOpen &&
+              createPortal(
+                <Dialog
+                  label="Registrar OC"
+                  className="dialog-panel max-w-lg"
+                  onDismiss={() => {
+                    if (orderGuard.current?.()) setOrderOpen(false);
+                  }}
+                >
+                  <Orders
+                    key={folio.data.id}
+                    project={folio.data}
+                    initialOpen
+                    beforeLeave={orderGuard}
+                    onSaved={(number) => {
+                      change({ purchase_order_number: number });
+                      setOrderOpen(false);
+                    }}
+                    onCancel={() => setOrderOpen(false)}
+                  />
+                </Dialog>,
+                document.body,
+              )}
+          </div>
+        )}
         <label className="font-medium">
           Pago asociado
           <select
@@ -406,10 +495,9 @@ export function InvoiceDialog({
             onChange={(e) => change({ installment_number: Number(e.target.value) })}
           >
             {options.map((n) => (
-              <option key={n} value={n} disabled={!cancelled && occupied(n)}>
+              <option key={n} value={n}>
                 {mode ? paymentLabel(mode, n) : 'Cuota ' + n}
                 {plan?.[n - 1] && ' · ' + money(plan[n - 1].amount)}
-                {!cancelled && occupied(n) ? ' · Reservada' : ''}
               </option>
             ))}
           </select>
@@ -502,10 +590,11 @@ export function InvoiceDialog({
                 ? 'Fecha prevista de pago · ' + dueDate(planned.expected_date)
                 : 'Sin fecha prevista'}
             </p>
-            {draft.total_amount && Number(draft.total_amount) !== planned.amount && (
+            <p>Saldo por facturar · {money(remaining)}</p>
+            {draft.total_amount && Number(draft.total_amount) !== remaining && (
               <p className="text-warning">
-                Diferencia con el plan · {money(Number(draft.total_amount) - planned.amount)}.
-                Verifica el documento.
+                Diferencia con el saldo · {money(Number(draft.total_amount) - remaining)}. Verifica
+                el documento.
               </p>
             )}
           </div>
@@ -516,28 +605,22 @@ export function InvoiceDialog({
               onClick={() => {
                 if (
                   amountSource !== 'plan' &&
-                  !window.confirm('¿Reemplazar neto, IVA y total por los importes del plan?')
+                  !window.confirm('¿Reemplazar neto, IVA y total por el saldo por facturar?')
                 )
                   return;
                 setAmountSource('plan');
                 change(suggestedAmounts);
               }}
             >
-              Restaurar importes del plan
+              Usar saldo por facturar
             </button>
           )}
         </div>
       )}
       {!original?.sii_number && (
         <p className="notice">
-          Sin número SII, el borrador reserva la cuota y queda fuera de los indicadores. Al
-          registrar el número SII se incorporará con sus fechas comerciales. Este registro no emite
-          documentos ante el SII.
-        </p>
-      )}
-      {!cancelled && occupied(draft.installment_number) && (
-        <p className="notice">
-          Cuota reservada. Edita la factura activa o selecciona otra cuota disponible.
+          Sin número SII, el borrador queda fuera de los indicadores. Al registrar el número SII se
+          incorporará con sus fechas comerciales. Este registro no emite documentos ante el SII.
         </p>
       )}
       {folio.error && (
@@ -625,7 +708,7 @@ type PaymentProps = Events & {
     | 'installment_number'
     | 'sii_number'
   > & {
-    project: Pick<ProjectRef, 'sheet'> &
+    project: Pick<ProjectRef, 'sheet' | 'id'> &
       Partial<Pick<ProjectRef, 'payment_modality'>> & { client?: { name: string } };
   };
 };
@@ -637,6 +720,8 @@ export function PaymentDialog({ invoice: opened, ...events }: PaymentProps) {
     <RecordDialog
       {...events}
       compact
+      remoteChange={opened.version > invoice.version}
+      paidProject={invoice.project.id}
       title="Registrar pago"
       submitLabel="Confirmar pago"
       success="Pago registrado."

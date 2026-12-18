@@ -1,3 +1,4 @@
+import { WorkQueue } from './AlertsPage';
 import { useSearchParams } from 'react-router-dom';
 import { InvoiceDialog } from '../components/invoices/InvoiceDialogs';
 import { InvoiceList } from '../components/invoices/InvoiceList';
@@ -283,6 +284,7 @@ function Portfolio({
 export function CollectionsPage() {
   const [params, setParams] = useSearchParams();
   const initial = statuses.find((s) => s.id === params.get('vencimiento'))?.id ?? 'all';
+  const [queue, setQueue] = useState(false);
   const [history, setHistory] = useFormState('invoice-history', false);
   const [creating, setCreating] = useFormState('invoice-create', params.get('registrar') === '1');
   const [editor, setEditor] = useFormState<
@@ -349,11 +351,26 @@ export function CollectionsPage() {
         </div>
       </header>
       <div className="segmented self-start" role="group" aria-label="Vista de facturación">
-        <button aria-pressed={!history} onClick={() => setHistory(false)}>
+        <button
+          aria-pressed={!history && !queue}
+          onClick={() => {
+            setHistory(false);
+            setQueue(false);
+          }}
+        >
           Pendientes de cobro
         </button>
-        <button aria-pressed={history} onClick={() => setHistory(true)}>
+        <button
+          aria-pressed={history && !queue}
+          onClick={() => {
+            setHistory(true);
+            setQueue(false);
+          }}
+        >
           Todas las facturas
+        </button>
+        <button aria-pressed={queue} onClick={() => setQueue(true)}>
+          Por gestionar
         </button>
       </div>
       {creating && <InvoiceDialog project={null} close={endCreation} done={done} />}
@@ -364,7 +381,9 @@ export function CollectionsPage() {
           {notice}
         </p>
       )}
-      {history ? (
+      {queue ? (
+        <WorkQueue />
+      ) : history ? (
         <InvoiceList
           open={(operation, project) => (project ? setEditor({ operation, project }) : create())}
         />

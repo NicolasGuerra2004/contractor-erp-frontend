@@ -33,6 +33,7 @@ export interface PlannedPayment {
 }
 
 export interface ProjectInput {
+  requires_order?: boolean | null;
   client_id: string;
   sheet: number;
   additional_number?: number;
@@ -57,19 +58,27 @@ export interface ProjectInput {
 export type ProjectPatch = Partial<
   Omit<ProjectInput, 'sheet' | 'additional_number' | 'parent_project_id'>
 > & {
+  billing_revision?: string;
   work_completed_confirmation?: boolean;
   adjustment_confirmation?: { amount: number; reason: string };
 };
 
 export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
+  billing?: { gross: number; invoiced: number; paid: number; missing?: number; numbers: number[] };
   id: string;
   version: number;
   additional_number: number;
   commercial_sheet: string;
   client: Client;
   pdf_path?: string | null;
-  parent_project?: Pick<Project, 'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'> | null;
-  related_projects?: (Pick<Project, 'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'> & {
+  parent_project?: Pick<
+    Project,
+    'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'
+  > | null;
+  related_projects?: (Pick<
+    Project,
+    'id' | 'sheet' | 'additional_number' | 'commercial_sheet' | 'title'
+  > & {
     client?: Client;
   })[];
   active_closure_adjustment?: {
@@ -81,6 +90,7 @@ export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
 }
 
 export interface ProjectRecord extends Project {
+  billing_revision?: string;
   details: BudgetItem[];
   invoices: Invoice[];
   orders: { id: string; number: string; date: string; pdf_path: string }[];
@@ -97,7 +107,6 @@ export interface ProjectRecord extends Project {
     can_close: boolean;
     can_close_with_adjustment: boolean;
   };
-  active_closure_adjustment?: Project['active_closure_adjustment'];
 }
 
 export function projectFolio(project: {
@@ -107,6 +116,8 @@ export function projectFolio(project: {
 }) {
   return (
     project.commercial_sheet ??
-    (project.additional_number ? `${project.sheet}-${project.additional_number}` : String(project.sheet))
+    (project.additional_number
+      ? `${project.sheet}-${project.additional_number}`
+      : String(project.sheet))
   );
 }

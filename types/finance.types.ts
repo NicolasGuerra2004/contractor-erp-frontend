@@ -63,7 +63,14 @@ export const invoiceStatuses = {
 } as const;
 export type InvoiceStatus = keyof typeof invoiceStatuses;
 
+export type ExcessCalculation = {
+  project_id: string;
+  budget: number;
+  previous: number;
+  total: number;
+};
 export interface InvoiceInput extends Amounts {
+  excess_confirmation?: ExcessCalculation;
   project_id: string;
   sii_number?: number | null;
   purchase_order_number?: string | null;

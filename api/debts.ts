@@ -24,7 +24,7 @@ function validDebt(d: Debt) {
   );
 }
 
-// El servidor limita cada página a 100. Nunca publicar importes parciales.
+// The server caps pages at 100 records. Never display partial totals.
 async function listDebts(signal: AbortSignal, period?: string) {
   const items: Debt[] = [];
   const ids = new Set<string>();
@@ -82,7 +82,10 @@ export async function checkDebt(debt: Debt) {
 export async function updateDebt(debt: Debt, input: Partial<DebtInput>) {
   await checkDebt(debt);
   if (!Object.keys(input).length) return debt;
-  const { data } = await erpApi.patch<Debt>('/debts/' + debt.id, input);
+  const { data } = await erpApi.patch<Debt>('/debts/' + debt.id, {
+    ...input,
+    expected_updated_at: debt.updated_at,
+  });
   if (data?.id !== debt.id) throw new Error('Actualización sin confirmar');
   if (data.is_paid !== Boolean(data.paid_at))
     throw new RecordChangedError(

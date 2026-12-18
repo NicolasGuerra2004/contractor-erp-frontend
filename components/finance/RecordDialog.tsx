@@ -1,3 +1,6 @@
+import type { ExcessCalculation } from '../../types/finance.types';
+import { ExcessDialog } from '../invoices/ExcessDialog';
+import { useClosure } from '../projects/closure';
 import { PdfImport } from '../projects/PdfImport';
 import type { TextCell } from '../../utils/extract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -29,12 +32,18 @@ interface Props extends Events {
   confirm?: string;
   danger?: boolean;
   compact?: boolean;
-  save: () => Promise<Saved>;
+  save: (excess?: ExcessCalculation) => Promise<Saved>;
+  remoteChange?: boolean;
+  another?: () => void;
+  paidProject?: string;
   attachment?: { folder: FileFolder; path?: string | null; onlyFile?: boolean };
 }
 
 export function RecordDialog({
   importInvoice,
+  another,
+  remoteChange,
+  paidProject,
   title,
   submitLabel,
   success,
@@ -55,12 +64,16 @@ export function RecordDialog({
     importInvoice ? null : 'manual',
   );
   const cache = useQueryClient();
+  const requestClosure = useClosure();
+  const [repeat, setRepeat] = useState(false);
+  const [excess, setExcess] = useState<ExcessCalculation>();
   const [file, setFile] = useFormState<File | undefined>('finance-file', undefined);
   const [saved, setSaved] = useFormState<Saved | undefined>('finance-saved', undefined);
   const [review, setReview] = useFormState<'blocked' | 'reviewed' | undefined>(
     'finance-review',
     undefined,
   );
+  const blocked = review === 'blocked' || (!!remoteChange && !saved);
   const savedId = saved?.id;
   const path = saved ? saved.path : attachment?.path;
   const folder = attachment?.folder;
@@ -74,13 +87,13 @@ export function RecordDialog({
   const mutation = useMutation({
     retry: false,
     networkMode: 'always',
-    mutationFn: async () => {
+    mutationFn: async (accept: ExcessCalculation | undefined) => {
       let record = saved;
       if (!record) {
-        const result = await save();
+        const result = await save(accept);
         if (!result?.id) throw new Error('Registro sin confirmar');
         record = { id: result.id, version: result.version, path };
-        // Un fallo de carga, incluso al renovar la sesión, solo debe repetir el archivo.
+        // Retry only the attachment after upload failure, even after session renewal.
         if (file && folder) flushSync(() => setSaved(record));
       }
       if (file && folder) {
@@ -96,11 +109,17 @@ export function RecordDialog({
     onSuccess: () => {
       refreshFinance(cache);
       leave();
-      done(success);
+      if (repeat && another) another();
+      else done(success);
+      if (paidProject) requestClosure({ id: paidProject, offer: true });
     },
     onError: (err) => {
+      if (isAxiosError(err) && err.response?.data?.code === 'BILLING_EXCESS') {
+        setExcess(err.response.data.calculation);
+        return;
+      }
       if (isAxiosError(err) && err.response?.status === 401) return;
-      if (isVersionConflict(err)) {
+      if ((isVersionConflict(err) || err instanceof RecordChangedError) && load) {
         setReview('blocked');
         refreshFinance(cache);
         return;
@@ -141,7 +160,7 @@ export function RecordDialog({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending || changed || review === 'blocked') return;
+    if (pending || changed || blocked || excess) return;
     if (
       Array.from(e.currentTarget.elements).some(
         (el) => el instanceof HTMLInputElement && el.validity.badInput,
@@ -176,7 +195,8 @@ export function RecordDialog({
     if (file && path && !window.confirm('¿Reemplazar de forma permanente el archivo actual?'))
       return;
     setError('');
-    mutation.mutate();
+    setRepeat((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'another');
+    mutation.mutate(undefined);
   }
   if (importInvoice && !start)
     return (
@@ -218,16 +238,13 @@ export function RecordDialog({
           </button>
         </header>
         <ReviewLayout file={file} failed={start === 'failed'}>
-          <fieldset
-            className="min-w-0 space-y-4 p-4"
-            disabled={pending || changed || review === 'blocked'}
-          >
+          <fieldset className="min-w-0 space-y-4 p-4" disabled={pending || changed || blocked}>
             {savedId ? (
               <p role="status" className="notice">
                 El registro ya está guardado.{' '}
                 {pending
                   ? 'Subiendo el archivo…'
-                  : review === 'blocked'
+                  : blocked
                     ? 'Revisa los cambios antes de subir el archivo.'
                     : 'No se pudo confirmar el adjunto. Puedes elegir otro archivo o reintentar solo la carga.'}
               </p>
@@ -253,7 +270,7 @@ export function RecordDialog({
         {uncertain && !savedId && (
           <p className="notice">Verifica si el registro se guardó antes de repetir la operación.</p>
         )}
-        {review === 'blocked' && load && (
+        {blocked && load && (
           <VersionReview
             reload={load}
             reviewed={() => {
@@ -263,19 +280,43 @@ export function RecordDialog({
             }}
           />
         )}
-        {(error || (mutation.error && !isVersionConflict(mutation.error))) && (
-          <div className="max-h-28 overflow-auto px-3 pb-2">
-            <ErrorMessage message={error || getApiErrorMessage(mutation.error)} />
-          </div>
+        {excess && (
+          <ExcessDialog
+            calculation={excess}
+            review={() => {
+              setExcess(undefined);
+              mutation.reset();
+            }}
+            accept={() => {
+              setExcess(undefined);
+              mutation.mutate(excess);
+            }}
+          />
         )}
+        {!excess &&
+          (error || (mutation.error && (!load || !isVersionConflict(mutation.error)))) && (
+            <div className="max-h-28 overflow-auto px-3 pb-2">
+              <ErrorMessage message={error || getApiErrorMessage(mutation.error)} />
+            </div>
+          )}
         <footer className="form-bar shrink-0 border-t">
           <button type="button" className="btn btn-secondary" disabled={pending} onClick={dismiss}>
             {savedId ? 'Cerrar' : 'Cancelar'}
           </button>
+          {another && !savedId && (
+            <button
+              type="submit"
+              name="another"
+              className="btn btn-secondary"
+              disabled={pending || changed || blocked}
+            >
+              Guardar y agregar otra factura
+            </button>
+          )}
           <button
             type="submit"
             className={danger ? 'btn btn-danger' : 'btn'}
-            disabled={pending || changed || review === 'blocked'}
+            disabled={pending || changed || blocked}
           >
             {pending ? <Loading label="Guardando…" /> : savedId ? 'Reintentar carga' : submitLabel}
           </button>

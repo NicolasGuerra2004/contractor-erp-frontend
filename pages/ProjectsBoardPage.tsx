@@ -2,7 +2,7 @@ import { ExcelExport } from '../components/projects/ExcelExport';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ChevronRight, CirclePlus, FolderKanban, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, Outlet, useSearchParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { getProjects, type TableFilters } from '../api/projects';
 import { money, dueDate } from '../components/dashboard/format';
 import { Pager } from '../components/finance/Fields';
@@ -89,7 +89,11 @@ function ProjectTable({
   setFilter: (status: string) => void;
   filters: TableFilters;
 }) {
-  const [offset, move] = useState(0);
+  const { state } = useLocation();
+  const [params, change] = useSearchParams();
+  const offset = state?.offset ?? 0;
+  const move = (offset: number) =>
+    change(params, { replace: true, state: { ...state, offset }, preventScrollReset: true });
   const query = useQuery({
     queryKey: ['projects', 'table', filter, search, offset, filters],
     queryFn: ({ signal }) => getProjects(filter || undefined, search, offset, signal, filters),
@@ -144,7 +148,11 @@ function ProjectTable({
               {rows.map((row) => (
                 <tr className="even:bg-surface hover:bg-soft" key={row.id}>
                   <td>
-                    <Link className="text-link whitespace-nowrap" to={'/folios/detalle/' + row.id}>
+                    <Link
+                      className="text-link whitespace-nowrap"
+                      state={{ fromBoard: true }}
+                      to={'/folios/detalle/' + row.id}
+                    >
                       #{projectFolio(row)}
                     </Link>
                   </td>
@@ -166,7 +174,11 @@ function ProjectTable({
                   </td>
                   <td>{row.billing?.numbers.join(', ') || '—'}</td>
                   <td>
-                    <Link className="text-link" to={'/folios/detalle/' + row.id}>
+                    <Link
+                      className="text-link"
+                      state={{ fromBoard: true }}
+                      to={'/folios/detalle/' + row.id}
+                    >
                       Ver
                     </Link>
                   </td>
@@ -182,17 +194,30 @@ function ProjectTable({
 }
 
 export function ProjectsBoardPage() {
-  const [search, setSearch] = useState('');
-  const [term, setTerm] = useState('');
+  const { state } = useLocation();
+  const search: string = state?.search ?? '';
+  const [term, setTerm] = useState(search.trim().replace(/^#(?=\d+(?:-\d+)?$)/, ''));
+  const setSearch = (value: string) =>
+    change(params, {
+      replace: true,
+      state: { ...state, search: value, offset: 0 },
+      preventScrollReset: true,
+    });
   const [params, change] = useSearchParams();
   const filter = columns.find((c) => c.status === params.get('estado'))?.status ?? '';
-  const [filters, setFilters] = useState<TableFilters>({ order: 'DESC' });
+  const filters: TableFilters = state?.filters ?? { order: 'DESC' };
+  const setFilters = (value: TableFilters) =>
+    change(params, {
+      replace: true,
+      state: { ...state, filters: value, offset: 0 },
+      preventScrollReset: true,
+    });
   const table = params.get('vista') === 'tabla';
   function update(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    change(next, { replace: true });
+    change(next, { replace: true, state: { ...state, offset: 0 }, preventScrollReset: true });
   }
   const setFilter = (value: string) => update('estado', value);
   useEffect(() => {
@@ -301,9 +326,9 @@ export function ProjectsBoardPage() {
             <button
               className="text-link"
               onClick={() => {
-                setSearch('');
-                setFilter('');
-                setFilters({ order: 'DESC' });
+                const next = new URLSearchParams(params);
+                next.delete('estado');
+                change(next, { replace: true, state: null });
               }}
             >
               Limpiar

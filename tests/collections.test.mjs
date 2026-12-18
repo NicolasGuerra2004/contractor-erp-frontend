@@ -64,7 +64,7 @@ const other = {
 const data = [other, today, invoice];
 const filter = (patch) => filterInvoices(data, { ...defaults, ...patch });
 
-test('antigüedad incluye cada extremo una sola vez y usa los días del reporte', () => {
+test('aging ranges include each boundary once and use report days', () => {
   const items = [0, 1, 30, 31, 60, 61, 90, 91, 300].map((days_overdue) => ({
     ...invoice,
     days_overdue,
@@ -84,7 +84,7 @@ test('antigüedad incluye cada extremo una sola vez y usa los días del reporte'
   assert.deepEqual(filter({ status: 'overdue' }), [invoice, other]);
 });
 
-test('agrupa por identificador de cliente en varios folios y separa homónimos', () => {
+test('groups folios by client ID and distinguishes namesakes', () => {
   const groups = byClient(data);
   assert.equal(groups.length, 2);
   assert.equal(groups[0].client.id, 'c2');
@@ -100,7 +100,7 @@ test('agrupa por identificador de cliente en varios folios y separa homónimos',
   assert.deepEqual(byClient([]), []);
 });
 
-test('búsqueda local por RUT, nombre, correo, folio, SII y OC combinada con otros filtros', () => {
+test('filters locally by RUT, name, email, folio, SII and purchase order', () => {
   for (const search of ['76.000.006-k', '76000006K', 'pagos+obra'])
     assert.deepEqual(filter({ search }), [invoice, today]);
   assert.equal(filter({ search: '  PACIFICO ' }).length, 3);
@@ -111,7 +111,7 @@ test('búsqueda local por RUT, nombre, correo, folio, SII y OC combinada con otr
   assert.deepEqual(filter({ search: 'null' }), []);
 });
 
-test('los seis órdenes son locales y mantienen intacta la colección', () => {
+test('all six sort orders preserve the original collection', () => {
   const orders = {
     due: 'i1 i3 i2',
     latest: 'i2 i3 i1',
@@ -130,13 +130,13 @@ test('los seis órdenes son locales y mantienen intacta la colección', () => {
   assert.deepEqual(data, [other, today, invoice]);
 });
 
-test('suma neto, IVA y total de toda la selección, también sin SII', () => {
+test('sums net, IVA and total over the selection including invoices without SII numbers', () => {
   assert.deepEqual(totals(filter({ client: 'c1' })), { net: 120000, iva: 22800, total: 142800 });
   assert.deepEqual(totals(data), { net: 320000, iva: 60800, total: 380800 });
   assert.deepEqual(totals([]), { net: 0, iva: 0, total: 0 });
 });
 
-test('un borrador distingue el vencimiento de hoy y omite los datos desconocidos', () => {
+test('drafts distinguish invoices due today and omit unknown data', () => {
   const draft = makeReminder(today);
   assert.match(draft.body, /14-12-2026/);
   assert.match(draft.body, /cuota 1/);
@@ -152,7 +152,7 @@ test('un borrador distingue el vencimiento de hoy y omite los datos desconocidos
   assert.match(invoiceText(invoice), /\$119\.000/);
 });
 
-test('mailto conserva los caracteres especiales del texto editado sin añadir destinatarios', () => {
+test('mailto preserves edited characters without injecting recipients', () => {
   const href = mailto(
     client.email,
     'Folio #101 & obra' + '\n' + 'CC: otro',
@@ -168,7 +168,7 @@ test('mailto conserva los caracteres especiales del texto editado sin añadir de
     assert.equal(mailto(email, 'a', 'b'), undefined);
 });
 
-test('antes de pagar se comprueban titular, estado, documento, fechas e importes vigentes', () => {
+test('payment checks the current owner, status, document, dates and amounts', () => {
   const stored = {
     ...invoice,
     id: invoice.invoice_id,

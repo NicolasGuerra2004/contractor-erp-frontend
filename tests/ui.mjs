@@ -11,7 +11,7 @@ import { extractInvoice } from '../utils/extract.ts';
 import { syntheticPdfs } from './synthetic-pdf.mjs';
 const dir = process.env.ERP_SAMPLE_DIR;
 test(
-  'Edge · folio, reintento, previsualización, descarga, alertas e importación SII',
+  'Edge folio, retry, preview, download, alerts and SII import',
   { timeout: 90000 },
   async () => {
     const csp = readFileSync(join(process.env.ERP_BUILD_DIR ?? 'dist', '_headers'), 'utf8').match(
@@ -80,15 +80,25 @@ test(
         'base64',
       );
       const empty = { meta: { offset: 0, limit: 10, total: 0 }, data: [] };
+      let required = false;
       await page.route('**/*', async (route) => {
         const req = route.request(),
           url = new URL(req.url());
         if (url.origin === 'http://127.0.0.1:4288') return route.continue();
-        if (url.origin !== 'http://localhost:3000') return route.abort();
+        if (!['http://localhost:3000', 'http://127.0.0.1:3273'].includes(url.origin))
+          return route.abort();
         const path = url.pathname.slice('/api/v1/'.length);
         auth &&= req.headers().authorization === 'Bearer ' + session;
         const json = (data) => route.fulfill({ json: data });
-        if (path === 'auth/check-status') return json({ ...user, token: session });
+        if (path === 'auth/check-status') {
+          assert.equal(req.headers()['x-erp-client-version'], '0.2.3');
+          if (required)
+            return route.fulfill({
+              status: 426,
+              json: { code: 'CLIENT_UPDATE_REQUIRED', minimum: '0.3.0' },
+            });
+          return json({ ...user, token: session });
+        }
         if (path.startsWith('materials/project/')) return json([]);
         if (path === 'clients')
           return json({ ...empty, data: [client], meta: { ...empty.meta, total: 1 } });
@@ -165,6 +175,7 @@ test(
         if (path === 'projects/invoice-project' || path === 'projects/' + parsed.sheet)
           return json({
             ...project,
+            orders: [{ id: 'order', number: parsed.purchase_order_number }],
             id: 'invoice-project',
             sheet: Number(parsed.sheet),
             pdf_path: null,
@@ -276,7 +287,8 @@ test(
       previewType = 'pdf';
       step = 'notificaciones';
       await button('Notificaciones').click();
-      await page.getByText('Completado sin factura').click();
+      await page.getByRole('dialog').getByText('Por facturar', { exact: true }).click();
+      await button('Cancelar').click();
       for (const entry of ['ficha', 'cobranzas']) {
         step = 'importar factura · ' + entry;
         if (entry === 'cobranzas') await page.goto(base + '/cobranzas');
@@ -328,6 +340,11 @@ test(
       }
       assert.ok(JSON.stringify(sent[0]) === JSON.stringify(sent[1]));
       assert.ok(auth);
+      step = 'versión mínima en la web';
+      required = true;
+      await page.reload();
+      await button('Recargar aplicación').waitFor();
+      required = false;
       step = 'puente de escritorio simulado';
       await page.addInitScript(() => {
         window.__TAURI_INTERNALS__ = {
@@ -360,6 +377,25 @@ test(
       assert.ok(!(await page.evaluate(() => window.installAttempted)));
       await button('Cancelar').click();
       step = 'error de actualización sin interrupción';
+      await button('Actualizar a 0.3.0').click();
+      await page.getByText(/No se pudo verificar/).waitFor();
+      assert.ok(await page.evaluate(() => window.installAttempted));
+      step = 'actualización obligatoria sin autenticación';
+      required = true;
+      await page.reload();
+      await page.getByText('Actualización obligatoria').waitFor();
+      assert.equal(await button('Más tarde').count(), 0);
+      await page.evaluate(() => {
+        localStorage.removeItem('erp_token');
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'erp_token',
+            storageArea: localStorage,
+            newValue: null,
+          }),
+        );
+      });
+      await page.locator('form').waitFor();
       await button('Actualizar a 0.3.0').click();
       await page.getByText(/No se pudo verificar/).waitFor();
       assert.ok(await page.evaluate(() => window.installAttempted));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertPublicBytes, checkUpdate } from '../scripts/isolation.mjs';
+import { assertPublicBytes, checkUpdate, linuxManifest } from '../scripts/isolation.mjs';
 
 test('blocks private data even in a permitted asset type', () => {
   for (const marker of [
@@ -21,4 +21,12 @@ test('app data deletion must be excluded from NSIS updates', () => {
   checkUpdate(script);
   assert.throws(() => checkUpdate(script.replace('<>', '=')));
   assert.throws(() => checkUpdate(script + '\nRmDir /r "$DOCUMENTS"'));
+});
+
+test('selects exactly one immutable Linux AMD64 manifest', () => {
+  const linux = { platform: { os: 'linux', architecture: 'amd64' }, digest: 'sha256:' + 'a'.repeat(64) };
+  const other = { platform: { os: 'linux', architecture: 'arm64' } };
+  assert.equal(linuxManifest({ manifests: [other, linux] }), linux);
+  for (const manifests of [[other], [linux, linux], [{ ...linux, digest: 'latest' }]])
+    assert.throws(() => linuxManifest({ manifests }));
 });

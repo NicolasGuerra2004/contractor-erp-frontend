@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (signal.aborted || localStorage.getItem(TOKEN_KEY) !== token) return;
         const user = authenticatedUser(data);
         clearRecoveredFormUnless(user.id);
-        // Al sincronizar pestañas, evitar que cada una renueve el JWT de la otra.
+        // Avoid cross-tab JWT refresh loops.
         if (renew) localStorage.setItem(TOKEN_KEY, data.token);
         setSession({ status: 'authenticated', user });
       } catch (error) {

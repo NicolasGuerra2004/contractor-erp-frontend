@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { additionalProjectDraft, nextAvailableAdditionalNumber } from '../components/projects/budget.ts';
 import {
+  compareInvoiceProject,
   isAmbiguousBaseReference,
   isExactInvoiceProjectMatch,
 } from '../components/invoices/project-selection.ts';
@@ -44,4 +45,17 @@ test('additional folios suggest the next free number without copying financial d
   assert.deepEqual(draft.details, []);
   assert.equal(draft.total_net, '');
   assert.equal(draft.payment_plan, undefined);
+});
+
+test('invoice matching requires a valid RUT and distinguishes the selected client from a suggestion', () => {
+  const client = { rut: '12.345.678-5', name: 'Cliente' };
+  const item = { ...original, client, related_projects: [] };
+  const fields = { sheet: '4454', rut: '123456785', customer: ' cliente ' };
+  const exact = compareInvoiceProject(fields, item, item);
+  assert.equal(exact.match, item);
+  assert.equal(exact.different, false);
+  assert.equal(compareInvoiceProject(fields, original, item).ambiguousBase, true);
+  assert.equal(compareInvoiceProject({ ...fields, rut: '' }, item, item).match, undefined);
+  assert.equal(compareInvoiceProject(fields, item, original).different, true);
+  assert.equal(compareInvoiceProject(fields, item, { ...item, commercial_sheet: '4454-1', additional_number: 1 }).otherSheet, true);
 });

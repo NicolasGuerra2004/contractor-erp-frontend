@@ -20,8 +20,8 @@ export interface Events {
   done: (notice: string) => void;
 }
 
-// Un documento puede agregar o quitar asignaciones en otros folios.
-// Invalidar también las fichas por número, por UUID y los reportes mensuales.
+// A document can add or remove allocations on other folios.
+// Refresh folios by number and UUID, as well as monthly reports.
 export function refreshFinance(cache: QueryClient) {
   for (const queryKey of [
     ['projects'],

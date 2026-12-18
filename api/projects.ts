@@ -11,9 +11,7 @@ import type {
 import { erpApi } from './erpApi.ts';
 
 export type TableFilters = { order: 'ASC' | 'DESC'; month?: number; year?: number };
-export type TableProject = Project & {
-  billing?: { gross: number; invoiced: number; paid: number; numbers: number[] };
-};
+export type TableProject = Project;
 
 export async function getProjects(
   status: ProjectStatus | undefined,
@@ -66,7 +64,6 @@ export async function deleteProject({ id, version }: Versioned) {
 }
 
 export function refreshProjects(cache: QueryClient) {
-  for (const key of ['projects', 'invoices', 'materials', 'clients'])
+  for (const key of ['projects', 'invoices', 'materials', 'clients', 'reports'])
     void cache.invalidateQueries({ queryKey: [key] });
-  void cache.invalidateQueries({ queryKey: ['reports'] });
 }

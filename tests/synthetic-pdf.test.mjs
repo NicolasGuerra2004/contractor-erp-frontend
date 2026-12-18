@@ -4,7 +4,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { syntheticPdfs } from './synthetic-pdf.mjs';
 import { extractBudget, extractInvoice } from '../utils/extract.ts';
 
-test('PDF.js lee 4855, 4717 y solo el original de la factura 181', async () => {
+test('PDF.js reads both budget layouts and only the original invoice copy', async () => {
   for (const [index, bytes] of syntheticPdfs.entries()) {
     const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
     try {
@@ -52,7 +52,7 @@ test('PDF.js lee 4855, 4717 y solo el original de la factura 181', async () => {
     }
   }
 });
-test('etiquetas, coordenadas y ambigüedades', () => {
+test('labels, coordinates and ambiguous input', () => {
   const rows = (values) => values.map((text, i) => ({ x: 10, y: 300 - i * 10, text }));
   for (const label of ['O.C.', 'OC', 'Orden de compra', 'Orden Compra']) {
     const result = extractInvoice([

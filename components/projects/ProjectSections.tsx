@@ -87,6 +87,24 @@ export function ProjectGeneral({
             </div>
           </div>
         )}
+        <label className="block">
+          Requiere orden de compra
+          <select
+            className="field mt-1.5"
+            value={
+              draft.requires_order == null && editing ? '' : draft.requires_order ? 'yes' : 'no'
+            }
+            onChange={(e) => change({ requires_order: e.target.value === 'yes' })}
+          >
+            {editing && draft.requires_order == null && (
+              <option value="" disabled>
+                Sin definir · folio histórico
+              </option>
+            )}
+            <option value="yes">Sí, antes de emitir</option>
+            <option value="no">No</option>
+          </select>
+        </label>
         {locked && (
           <p className="notice">
             El cliente y la modalidad de pago están bloqueados porque hay facturas activas.
@@ -138,7 +156,8 @@ export function ProjectGeneral({
           </label>
           {editing && draft.status !== 'PAID' && (
             <p className="text-caption text-muted sm:col-span-2 lg:col-span-3">
-              Para cerrar el folio como pagado, usa la confirmación de cierre en su ficha.
+              Para cerrar el folio como pagado, usa el selector de estado del tablero, la tabla o la
+              ficha.
             </p>
           )}
           <div className="sm:col-span-2 lg:col-span-3">
@@ -389,7 +408,8 @@ export function ProjectReview({ draft }: { draft: ProjectDraft }) {
     <section className="card space-y-3 bg-surface">
       <h2 className="section-title">
         <CalendarDays size={16} className="text-primary" />
-        Revisión del folio {draft.additional_number ? `${draft.sheet}-${draft.additional_number}` : draft.sheet}
+        Revisión del folio{' '}
+        {draft.additional_number ? `${draft.sheet}-${draft.additional_number}` : draft.sheet}
       </h2>
       <div className="wrap-anywhere">
         <strong>{draft.title}</strong>

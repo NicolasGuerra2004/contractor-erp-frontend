@@ -14,7 +14,7 @@ import { uploadDocument } from '../api/files.ts';
 import { updateProject, deleteProject } from '../api/projects.ts';
 import { updatePurchase, deletePurchase } from '../api/materials.ts';
 
-// Este proceso de prueba usa un adaptador local y nunca envía solicitudes HTTP.
+// The local test adapter never sends HTTP requests.
 let token = 'primera';
 Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => token } });
 afterEach(() => {
@@ -25,7 +25,7 @@ function respond(data) {
   erpApi.defaults.adapter = async (config) => ({ config, data });
 }
 
-test('un cambio de cuenta descarta respuestas tardías y permite consultar con la nueva sesión', async () => {
+test('switching accounts discards late responses and permits new requests', async () => {
   erpApi.defaults.adapter = async (config) => {
     token = 'segunda';
     return { config };
@@ -40,7 +40,7 @@ test('un cambio de cuenta descarta respuestas tardías y permite consultar con l
   assert.equal((await erpApi.get('/clients')).data, 'vigente');
 });
 
-test('una contraseña actual incorrecta no invalida la sesión, un JWT rechazado sí', async () => {
+test('an incorrect current password keeps the session while a rejected JWT expires it', async () => {
   let expired = 0;
   const eject = onSessionExpired(() => expired++);
   try {
@@ -60,7 +60,7 @@ test('una contraseña actual incorrecta no invalida la sesión, un JWT rechazado
   }
 });
 
-test('la búsqueda pide solo la página del servidor con señal de cancelación', async () => {
+test('search requests only the server page and forwards cancellation', async () => {
   const signal = new AbortController().signal;
   const calls = [];
   erpApi.defaults.adapter = async (config) => {
@@ -75,7 +75,7 @@ test('la búsqueda pide solo la página del servidor con señal de cancelación'
   );
 });
 
-test('las versiones viajan en el cuerpo de la edición y en la URL del borrado y del archivo', async () => {
+test('updates send versions in the body and deletes and files in the URL', async () => {
   const record = { id: 'r', version: 4 };
   const file = new File(['PDF'], 'ensayo.pdf', { type: 'application/pdf' });
   const calls = [];
@@ -110,7 +110,7 @@ test('las versiones viajan en el cuerpo de la edición y en la URL del borrado y
   assert.equal(calls.at(-1).params, undefined);
 });
 
-test('409 de concurrencia se distingue de cuotas, documentos, clientes y obligaciones duplicadas', () => {
+test('concurrency conflicts differ from duplicate installments, documents, clients and debts', () => {
   for (const url of ['/projects', '/invoices', '/materials', '/clients', '/debts']) {
     const error = new AxiosError('409', undefined, { url }, null, { status: 409, data: {} });
     const duplicate = getApiErrorMessage(error);

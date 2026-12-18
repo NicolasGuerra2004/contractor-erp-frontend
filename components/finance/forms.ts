@@ -14,6 +14,23 @@ import { formatRut, validRut } from '../clients/rut.ts';
 
 export type AmountDraft = { [K in keyof Amounts]: string };
 
+export function remainingToInvoice(
+  invoices: Invoice[],
+  installment: number,
+  planned: number,
+  budget: number,
+  omit?: string,
+) {
+  let remaining = budget;
+  let balance = planned;
+  for (const i of invoices) {
+    if (i.id === omit || i.status === 'CANCELLED' || i.sii_number == null) continue;
+    remaining -= i.total_amount;
+    if (i.installment_number === installment) balance -= i.total_amount;
+  }
+  return Math.max(0, Math.min(balance, remaining));
+}
+
 export function planAmounts(total: number): AmountDraft {
   const net = Math.round((total * 100) / 119);
   return { net_amount: String(net), iva_amount: String(total - net), total_amount: String(total) };
@@ -50,7 +67,7 @@ function positive(value: string) {
   return integer(value) && Number(value) > 0;
 }
 
-// Se comparan DTO normalizados, sin IDs de asignación ni relaciones de TypeORM.
+// Compare normalized DTOs without allocation IDs or TypeORM relations.
 export function changedFields<T extends object>(before: T, after: T): Partial<T> {
   const patch: Partial<T> = {};
   for (const key of Object.keys(after) as (keyof T)[]) {

@@ -6,11 +6,20 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { manifest } from '../scripts/manifest.mjs';
 
-test('Tauri firma un documento sintético y rechaza alteraciones, versión falsa y transporte inseguro', () => {
+test('Tauri verifies signatures and rejects tampering, false versions and insecure transport', () => {
+  const previous = process.env.ERP_TEST_PREVIOUS_UPDATES;
+  if (previous) {
+    const name = 'contractor-erp-0.2.2-x64.exe';
+    return checkSignature(
+      readFileSync(join(previous, name)),
+      readFileSync(join(previous, '../..', name + '.sig'), 'utf8'),
+      readFileSync(join(previous, '../../updater.pub'), 'utf8'),
+      '0.2.2',
+    );
+  }
   const root = mkdtempSync(join(tmpdir(), 'erp-test-'));
   const key = join(root, 'test.key'),
     file = join(root, 'sample.txt');
-  const url = 'https://example.invalid/test.exe';
   const { version } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
   assert.equal(version, JSON.parse(readFileSync('package.json', 'utf8')).version);
   const run = (...args) => {
@@ -33,14 +42,7 @@ test('Tauri firma un documento sintético y rechaza alteraciones, versión falsa
     const body = readFileSync(file),
       signature = readFileSync(file + '.sig', 'utf8'),
       pub = readFileSync(key + '.pub', 'utf8');
-    assert.ok(
-      Buffer.from(pub, 'base64').toString().startsWith('untrusted comment: minisign public key'),
-    );
-    assert.equal(manifest(body, signature, pub, version, url).version, version);
-    assert.throws(() => manifest(Buffer.from('other'), signature, pub, version, url));
-    assert.throws(() => manifest(body, signature, pub, version + '-alterada', url));
-    assert.throws(() => manifest(body, signature, pub, version, 'http://example.invalid/'));
-    assert.throws(() => manifest(body, signature.slice(0, 60), pub, version, url));
+    checkSignature(body, signature, pub, version);
   } finally {
     for (const path of [key, key + '.pub', file, file + '.sig']) {
       try {
@@ -52,3 +54,15 @@ test('Tauri firma un documento sintético y rechaza alteraciones, versión falsa
     rmdirSync(root);
   }
 });
+
+function checkSignature(body, signature, pub, version) {
+  const url = 'https://example.invalid/test.exe';
+  assert.ok(
+    Buffer.from(pub, 'base64').toString().startsWith('untrusted comment: minisign public key'),
+  );
+  assert.equal(manifest(body, signature, pub, version, url).version, version);
+  assert.throws(() => manifest(Buffer.from('other'), signature, pub, version, url));
+  assert.throws(() => manifest(body, signature, pub, version + '-alterada', url));
+  assert.throws(() => manifest(body, signature, pub, version, 'http://example.invalid/'));
+  assert.throws(() => manifest(body, signature.slice(0, 60), pub, version, url));
+}

@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+import { debtsQuery } from '../api/debts';
+import { changedFields } from './finance/forms';
 import { serviceIcons } from './debts/serviceIcons';
 import { createDebt, updateDebt, deleteDebt } from '../api/debts';
 import { useFormState } from '../context/sessionDraft';
@@ -39,7 +42,28 @@ function Details({ debt }: { debt: Debt }) {
   );
 }
 
-function Payment({ debt, ...events }: Events & { debt: Debt }) {
+function useCurrentDebt(original?: Debt) {
+  const { data } = useQuery({ ...debtsQuery(), enabled: false });
+  return data?.find((row) => row.id === original?.id);
+}
+function debtSummary(debt: Debt) {
+  return [
+    serviceNames[debt.service_type],
+    debt.provider,
+    debt.account_number,
+    debt.period,
+    money(debt.amount),
+    dueDate(debt.due_date),
+    debt.is_paid ? 'Pagada' : 'Pendiente',
+    debt.description,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function Payment({ debt: opened, ...events }: Events & { debt: Debt }) {
+  const [debt, setDebt] = useFormState('payment-debt-original', opened);
+  const current = useCurrentDebt(debt);
   const [paid, setPaid] = useFormState('debt-paid', true);
   const [date, setDate] = useFormState('debt-paid-date', () =>
     debt.is_paid && debt.paid_at ? debt.paid_at : santiagoToday(),
@@ -50,6 +74,15 @@ function Payment({ debt, ...events }: Events & { debt: Debt }) {
     <RecordDialog
       {...events}
       compact
+      remoteChange={!!current && current.updated_at !== debt.updated_at}
+      reload={
+        current
+          ? async () => ({
+              text: debtSummary(current),
+              apply: current.is_paid === debt.is_paid ? () => setDebt(current) : undefined,
+            })
+          : undefined
+      }
       title={title}
       submitLabel={
         reverse ? 'Volver a pendiente' : debt.is_paid ? 'Guardar corrección' : 'Confirmar pago'
@@ -111,8 +144,12 @@ function Payment({ debt, ...events }: Events & { debt: Debt }) {
 }
 
 function Editor({ action, ...events }: Events & { action: DebtAction }) {
-  const original = action.kind === 'edit' ? action.debt : undefined;
-  const initial = draftFor(action);
+  const [original, setOriginal] = useFormState(
+    'debt-original',
+    action.kind === 'edit' ? action.debt : undefined,
+  );
+  const current = useCurrentDebt(original);
+  const initial = draftFor(original ? { kind: 'edit', debt: original } : action);
   const [draft, setDraft] = useFormState<DebtDraft>('debt-form', initial);
   const change = (patch: Partial<DebtDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const staleDate = original && !original.is_paid && !!original.paid_at;
@@ -143,6 +180,21 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
           : '')
       }
       dirty={changed || !!staleDate}
+      remoteChange={!!current && current.updated_at !== original?.updated_at}
+      reload={
+        current
+          ? async () => ({
+              text: debtSummary(current),
+              apply: () => {
+                setDraft({
+                  ...draftFor({ kind: 'edit', debt: current }),
+                  ...changedFields(initial, draft),
+                });
+                setOriginal(current);
+              },
+            })
+          : undefined
+      }
       confirm={confirmation}
       validate={() => debtError(draft)}
       attachment={{ folder: 'debts', path: original?.receipt_path }}

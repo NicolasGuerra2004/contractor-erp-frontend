@@ -59,6 +59,7 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
   }
   return (
     <RecordDialog
+      remoteChange={!!doc && !!original && doc.version > original.version}
       {...events}
       title={doc ? 'Editar compra' : 'Registrar compra'}
       submitLabel={doc ? 'Guardar cambios' : 'Guardar compra'}

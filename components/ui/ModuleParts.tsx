@@ -75,34 +75,6 @@ export function EmptyState({
   );
 }
 
-interface TableProps {
-  title: string;
-  columns: string[];
-  message: string;
-}
-
-export function EmptyTable({ title, columns, message }: TableProps) {
-  return (
-    <div className="rounded border border-line/70">
-      <div className="overflow-x-auto border-b border-line/60">
-        <table className="w-full text-left" aria-label={title}>
-          <thead className="bg-sidebar text-caption font-semibold tracking-wide text-muted uppercase">
-            <tr>
-              {columns.map((column) => (
-                <th key={column} scope="col" className="px-3 py-2 whitespace-nowrap">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody />
-        </table>
-      </div>
-      <EmptyState message={message} />
-    </div>
-  );
-}
-
 export function SearchField({
   label,
   value,

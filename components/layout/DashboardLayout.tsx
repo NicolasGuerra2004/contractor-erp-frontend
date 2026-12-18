@@ -1,6 +1,9 @@
+import { useLiveChanges } from '../../api/useLiveChanges';
+import { ClosureProvider } from '../projects/ClosureProvider';
 import { version } from '../../package.json';
 import { Notifications } from './Notifications';
 import {
+  Bell,
   Users,
   FolderKanban,
   HandCoins,
@@ -14,13 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, ScrollRestoration } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
 import { PasswordDialog } from './PasswordDialog';
 import { Dialog } from '../ui/Dialog';
 
 const navigationItems = [
   { to: '/', label: 'Inicio', icon: LayoutDashboard },
+  { to: '/alertas', label: 'Alertas', icon: Bell },
   { to: '/folios', label: 'Folios', icon: FolderKanban },
   { to: '/clients', label: 'Clientes', icon: Users },
   { to: '/cobranzas', label: 'Facturación y cobranzas', icon: HandCoins },
@@ -122,14 +126,11 @@ function Sidebar({
 }
 
 export function DashboardLayout() {
+  useLiveChanges();
   const [collapsed, collapse] = useState(false);
-  const { pathname } = useLocation();
+  const { user } = useAuth();
   const [password, setPassword] = useState(false);
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 48rem)');
@@ -139,65 +140,68 @@ export function DashboardLayout() {
   }, []);
 
   return (
-    <div className="flex min-h-dvh">
-      <header className="toolbar fixed inset-x-0 top-0 z-20 h-12 flex-nowrap border-b border-line bg-card px-4 text-sm">
-        <div className="flex items-center gap-2 font-semibold">
-          <button
-            className="-ml-1 p-1 md:hidden"
-            aria-label="Abrir menú"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            onClick={() => setOpen(true)}
-          >
-            <Menu size={19} aria-hidden />
-          </button>
-          <button
-            title={collapsed ? 'Expandir menú' : 'Plegar menú'}
-            aria-label={collapsed ? 'Expandir menú' : 'Plegar menú'}
-            className="icon-btn hidden md:grid"
-            aria-expanded={!collapsed}
-            aria-controls="sidebar"
-            onClick={() => collapse(!collapsed)}
-          >
-            <PanelLeft size={18} />
-          </button>
-          <HardHat size={18} className="text-primary" aria-hidden />
-          <span>
-            Contractor ERP<span className="hidden sm:inline"> · Gestión financiera y folios</span>
-          </span>
-        </div>
-        <div className="flex items-center gap-3">
-          <Notifications />
-        </div>
-      </header>
-      <aside
-        id="sidebar"
-        className={
-          'sticky top-12 mt-12 hidden h-[calc(100dvh-3rem)] shrink-0 overflow-y-auto overflow-x-hidden motion-safe:transition-[width] duration-200 ease-out border-r border-line/70 bg-sidebar md:block ' +
-          (collapsed ? 'w-16' : 'w-60')
-        }
-      >
-        <Sidebar collapsed={collapsed} changePassword={() => setPassword(true)} />
-      </aside>
-      {open && (
-        <Dialog
-          label="Menú principal"
-          className="m-0 h-dvh max-h-none w-64 bg-sidebar"
-          onDismiss={() => setOpen(false)}
+    <ClosureProvider>
+      <div className="flex min-h-dvh">
+        <header className="toolbar fixed inset-x-0 top-0 z-20 h-12 flex-nowrap border-b border-line bg-card px-4 text-sm">
+          <div className="flex items-center gap-2 font-semibold">
+            <button
+              className="-ml-1 p-1 md:hidden"
+              aria-label="Abrir menú"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
+            >
+              <Menu size={19} aria-hidden />
+            </button>
+            <button
+              title={collapsed ? 'Expandir menú' : 'Plegar menú'}
+              aria-label={collapsed ? 'Expandir menú' : 'Plegar menú'}
+              className="icon-btn hidden md:grid"
+              aria-expanded={!collapsed}
+              aria-controls="sidebar"
+              onClick={() => collapse(!collapsed)}
+            >
+              <PanelLeft size={18} />
+            </button>
+            <HardHat size={18} className="text-primary" aria-hidden />
+            <span>
+              Contractor ERP<span className="hidden sm:inline"> · Gestión financiera y folios</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <Notifications />
+          </div>
+        </header>
+        <aside
+          id="sidebar"
+          className={
+            'sticky top-12 mt-12 hidden h-[calc(100dvh-3rem)] shrink-0 overflow-y-auto overflow-x-hidden motion-safe:transition-[width] duration-200 ease-out border-r border-line/70 bg-sidebar md:block ' +
+            (collapsed ? 'w-16' : 'w-60')
+          }
         >
-          <Sidebar
-            dismiss={() => setOpen(false)}
-            changePassword={() => {
-              setOpen(false);
-              setPassword(true);
-            }}
-          />
-        </Dialog>
-      )}
-      <main className="min-w-0 flex-1 pt-12">
-        {password && <PasswordDialog close={() => setPassword(false)} />}
-        <Outlet />
-      </main>
-    </div>
+          <Sidebar collapsed={collapsed} changePassword={() => setPassword(true)} />
+        </aside>
+        {open && (
+          <Dialog
+            label="Menú principal"
+            className="m-0 h-dvh max-h-none w-64 bg-sidebar"
+            onDismiss={() => setOpen(false)}
+          >
+            <Sidebar
+              dismiss={() => setOpen(false)}
+              changePassword={() => {
+                setOpen(false);
+                setPassword(true);
+              }}
+            />
+          </Dialog>
+        )}
+        <main className="min-w-0 flex-1 pt-12">
+          {password && <PasswordDialog close={() => setPassword(false)} />}
+          <ScrollRestoration storageKey={'erp-scroll-' + user?.id} />
+          <Outlet />
+        </main>
+      </div>
+    </ClosureProvider>
   );
 }

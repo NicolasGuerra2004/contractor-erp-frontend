@@ -41,7 +41,7 @@ export function LoginPage() {
             <p className="text-muted">Gestión de obras y finanzas</p>
           </div>
         </header>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form data-login onSubmit={handleSubmit} className="space-y-4">
           <Field
             label="Correo electrónico"
             icon={Mail}

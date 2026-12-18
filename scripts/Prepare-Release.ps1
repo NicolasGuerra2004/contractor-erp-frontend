@@ -1,6 +1,7 @@
-param([switch]$AuthorizeSigning, [switch]$Rehearsal, [switch]$FrontendOnly, [string]$PreviousUpdates)
+﻿param([switch]$AuthorizeSigning, [switch]$Rehearsal, [switch]$FrontendOnly, [string]$PreviousUpdates)
 $ErrorActionPreference = 'Stop'
 $secret = $null
+$priorPassword = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
   if (!$PreviousUpdates) { throw 'Falta la carpeta site/updates de la versión anterior publicada.' }
@@ -25,7 +26,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Preparacion incompleta. No publicar.' }
 } finally {
   if ($secret) {
-    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $priorPassword
     $secret.Dispose()
   }
   Pop-Location

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, rmdirSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('la web y el instalador rechazan residuos locales y archivos encubiertos antes de firmar', () => {
+test('web and installer reject stale and disguised files before signing', () => {
   const root = mkdtempSync(join(tmpdir(), 'erp-assets-'));
   const api = 'https://contractor-erp-api-835510744986.us-east4.run.app/api/v1';
   const valid = {

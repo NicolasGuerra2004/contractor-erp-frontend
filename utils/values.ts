@@ -1,11 +1,16 @@
-// Las fechas comerciales de la API no llevan hora.
+// Civil dates carry no time component.
+export const SANTIAGO_TIME_ZONE = 'America/Santiago';
+export const MAX_INT32 = 2147483647;
+
+const localDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: SANTIAGO_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function santiagoToday(now = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Santiago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
+  return localDay.format(now);
 }
 
 export function civilDate(value: string) {
@@ -16,7 +21,7 @@ export function civilDate(value: string) {
   return year > 0 && day > 0 && day <= days[month - 1];
 }
 
-// Importes y numeración se almacenan como integer en PostgreSQL.
+// PostgreSQL stores these amounts and identifiers as signed integers.
 export function integer(value: string) {
-  return /^\d+$/.test(value) && Number(value) <= 2147483647;
+  return /^\d+$/.test(value) && Number(value) <= MAX_INT32;
 }
