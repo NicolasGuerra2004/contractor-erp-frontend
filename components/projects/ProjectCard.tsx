@@ -11,6 +11,7 @@ import {
   type Project,
   type ProjectStatus,
   projectFolio,
+  projectBalances,
 } from '../../types/project.types';
 import { money, dueDate } from '../dashboard/format';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -25,6 +26,7 @@ const tones = {
 export function ProjectProgress({ project }: { project: Project }) {
   const notices = useQuery({ ...notificationQuery, enabled: false });
   const p = project.billing;
+  const balances = projectBalances(project);
   const alerts = notices.error ? [] : (notices.data?.filter((a) => a.id === project.id) ?? []);
   const late = alerts.some((a) => a.kind === 'overdue');
   const note = late
@@ -42,10 +44,9 @@ export function ProjectProgress({ project }: { project: Project }) {
               : '';
   return (
     <div className="text-caption text-muted">
-      {p && (
+      {balances && (
         <p>
-          Por facturar {money(project.status === 'PAID' ? 0 : Math.max(0, p.gross - p.invoiced))} ·
-          Por cobrar {money(p.invoiced - p.paid)} con IVA
+          Por facturar {money(balances.toInvoice)} · Por cobrar {money(balances.toCollect)} con IVA
         </p>
       )}
       {!!p?.missing && <p className="text-warning">PDF pendientes · {p.missing}</p>}

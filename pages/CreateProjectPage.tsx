@@ -4,8 +4,9 @@ import { extractBudget } from '../utils/extract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { hasPendingEntry, preventImplicitSubmit } from '../components/ui/entryForm';
+import { useRef, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { VersionReview } from '../components/finance/VersionReview';
 import { serverSummary } from '../components/finance/review';
@@ -61,6 +62,7 @@ function ProjectEditor({
 }) {
   const cache = useQueryClient();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const requestClosure = useClosure();
   const [existing, setExisting] = useFormState('original-project', opened);
   const [review, setReview] = useFormState<'blocked' | 'reviewed' | undefined>(
@@ -72,6 +74,7 @@ function ProjectEditor({
     return parent ? additionalProjectDraft(parent) : initialDraft(existing);
   });
   const [draft, setDraft] = useFormState('project', initial);
+  const formRef = useRef<HTMLFormElement>(null);
   const [active, setActive] = useFormState('tab', 0);
   const [addingClient, setAddingClient] = useFormState('adding-client', false);
   const [clientDirty, setClientDirty] = useFormState('client-dirty', false);
@@ -90,6 +93,7 @@ function ProjectEditor({
   const legacyUnchanged =
     !!existing &&
     JSON.stringify(initial.details) === JSON.stringify(draft.details) &&
+    initial.percent === draft.percent &&
     initial.total_net === draft.total_net &&
     initial.general_expenses === draft.general_expenses &&
     initial.utilities === draft.utilities &&
@@ -134,6 +138,7 @@ function ProjectEditor({
       navigate(`/folios/detalle/${project.id}`, {
         replace: true,
         state: {
+          fromBoard: state?.fromBoard,
           addOrder,
           notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.',
         },
@@ -193,7 +198,7 @@ function ProjectEditor({
     });
   }
   function switchTab(index: number) {
-    if (saved || save.isPending) return;
+    if (saved || save.isPending || hasPendingEntry(formRef.current)) return;
     if (index > active) {
       const general = validateGeneral(draft);
       if (general) {
@@ -220,12 +225,13 @@ function ProjectEditor({
     save.reset();
   }
   function close() {
+    if (!save.isPending && !saved && state?.fromBoard) return navigate(-1);
     if (!save.isPending)
       navigate(saved ? `/folios/detalle/${saved.id}` : '/folios', { replace: true });
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || hasPendingEntry(event.currentTarget)) return;
     if (
       Array.from(event.currentTarget.elements).some(
         (el) => el instanceof HTMLInputElement && el.validity.badInput,
@@ -329,7 +335,13 @@ function ProjectEditor({
         onDismiss={close}
         className="dialog-panel max-w-[1040px] overflow-hidden md:w-[calc(100%-3rem)]"
       >
-        <form className="flex max-h-[93dvh] flex-col md:max-h-[94dvh]" onSubmit={submit} noValidate>
+        <form
+          className="flex max-h-[93dvh] flex-col md:max-h-[94dvh]"
+          ref={formRef}
+          onSubmit={submit}
+          onKeyDown={preventImplicitSubmit}
+          noValidate
+        >
           <header className="form-bar shrink-0 border-b bg-soft">
             <h1 className="section-title">
               <span className="rounded bg-primary p-1 text-card">
@@ -390,7 +402,6 @@ function ProjectEditor({
               )}
               {active === 0 && (
                 <ProjectGeneral
-                  key={draft.client?.id}
                   draft={draft}
                   change={change}
                   editing={!!existing}
@@ -428,19 +439,35 @@ function ProjectEditor({
                   )}
                   {!saved && (!existing || draft.status === 'COMPLETED') && (
                     <label className="block font-medium">
-                      ¿Existe una orden de compra?
+                      ¿Quieres registrar una orden de compra ahora?
+                      {!!existing?.orders.length && (
+                        <span className="block text-xs text-muted">
+                          OC registradas en este folio:{' '}
+                          {existing.orders.map((o) => o.number).join(', ')}
+                        </span>
+                      )}
                       <select
                         className="field mt-1"
                         value={addOrder ? 'yes' : 'no'}
                         onChange={(e) => setAddOrder(e.target.value === 'yes')}
                       >
-                        <option value="no">No o ya está registrada</option>
-                        <option value="yes">Sí, adjuntar al guardar el folio</option>
+                        <option value="no">
+                          {existing?.orders.length
+                            ? 'No agregar otra OC'
+                            : 'No, continuar sin registrar una OC'}
+                        </option>
+                        <option value="yes">
+                          Sí, registrar con PDF después de guardar el folio
+                        </option>
                       </select>
                     </label>
                   )}
                   {draft.status === 'COMPLETED' && !existing?.progress.issued && (
-                    <p className="notice">Se recordará emitir la factura hasta que la registres.</p>
+                    <p className="notice">
+                      {draft.requires_order && !existing?.orders.length
+                        ? 'Para facturar con número SII, registra y selecciona la OC.'
+                        : 'El trabajo está terminado y la facturación queda pendiente.'}
+                    </p>
                   )}
                   <div className="grid gap-4 lg:grid-cols-2">
                     <DocumentPicker

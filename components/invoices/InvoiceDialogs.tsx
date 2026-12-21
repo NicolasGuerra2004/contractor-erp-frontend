@@ -42,9 +42,9 @@ function CreditFields({ value, change }: { value: CreditDraft; change: (v: Credi
       <Field
         label="Número de nota de crédito"
         required
-        inputMode="numeric"
+        kind="identifier"
         value={value.number}
-        onChange={(e) => change({ ...value, number: e.target.value })}
+        onValue={(number) => change({ ...value, number })}
       />
       <Field
         label="Fecha de nota de crédito"
@@ -156,6 +156,11 @@ function InvoiceForm({
   });
   const suggested = sameSheet ? selected.data : suggestion.data;
   const folio = selected;
+  const orderLabel = folio.data?.requires_order
+    ? 'OC obligatoria con número SII'
+    : folio.data?.requires_order === null
+      ? 'OC (requisito sin definir)'
+      : 'Orden de compra (opcional)';
   const { ambiguousBase, match, different, otherSheet } = compareInvoiceProject(
     imported,
     suggested,
@@ -219,6 +224,13 @@ function InvoiceForm({
           : (page) => {
               const { customer, rut, sheet, warnings, ...fields } = extractInvoice(page);
               if (!fields.sii_number && !fields.total_amount) throw Error();
+              if (
+                draft.sii_number &&
+                fields.sii_number !== draft.sii_number &&
+                !window.confirm('¿Quieres reemplazar el número SII escrito por el del PDF?')
+              ) {
+                fields.sii_number = draft.sii_number;
+              }
               setAmountSource('fixed');
               setImported({
                 customer,
@@ -275,7 +287,7 @@ function InvoiceForm({
           input.sii_number &&
           !input.purchase_order_number
         )
-          return 'Registra y selecciona la orden de compra antes de emitir.';
+          return 'Registra y selecciona la orden de compra antes de guardar con número SII.';
       }}
       save={save}
       confirm={
@@ -321,16 +333,18 @@ function InvoiceForm({
               <Field
                 label="RUT leído"
                 value={imported.rut}
-                onChange={(e) => {
-                  setImported({ ...imported, rut: e.target.value });
+                kind="rut"
+                onValue={(rut) => {
+                  setImported({ ...imported, rut });
                   setConfirmed('');
                 }}
               />
               <Field
                 label="Folio mencionado"
                 value={imported.sheet}
-                onChange={(e) => {
-                  setImported({ ...imported, sheet: e.target.value });
+                kind="reference"
+                onValue={(sheet) => {
+                  setImported({ ...imported, sheet });
                   setConfirmed('');
                 }}
               />
@@ -425,41 +439,67 @@ function InvoiceForm({
         <Field
           required={!!original?.sii_number}
           label={original?.sii_number ? 'Número SII' : 'Número SII (opcional)'}
-          inputMode="numeric"
+          kind="identifier"
           value={draft.sii_number}
-          onChange={(e) =>
+          onValue={(sii_number) => {
+            if (
+              draft.sii_number &&
+              !sii_number &&
+              !window.confirm('¿Quieres borrar el número SII escrito?')
+            )
+              return;
             change({
-              sii_number: e.target.value,
-              ...(!original && !e.target.value ? { status: 'PENDING' } : {}),
-            })
-          }
+              sii_number,
+              ...(!original && !sii_number ? { status: 'PENDING' } : {}),
+            });
+          }}
         />
-        <Field
-          list="orders"
-          label={
-            folio.data?.requires_order
-              ? 'Orden de compra obligatoria al emitir'
-              : 'Orden de compra (opcional)'
-          }
-          maxLength={50}
-          value={draft.purchase_order_number}
-          onChange={(e) => change({ purchase_order_number: e.target.value })}
-        />
-        <datalist id="orders">
-          {folio.data?.orders.map((o) => (
-            <option key={o.id} value={o.number} />
-          ))}
-        </datalist>
+        {folio.data?.orders.length ? (
+          <label className="font-medium">
+            {orderLabel}
+            <select
+              className="field"
+              aria-label={orderLabel}
+              value={draft.purchase_order_number}
+              onChange={(e) => change({ purchase_order_number: e.target.value })}
+            >
+              <option value="">Sin OC seleccionada</option>
+              {draft.purchase_order_number &&
+                !folio.data.orders.some((o) => o.number === draft.purchase_order_number) && (
+                  <option disabled value={draft.purchase_order_number}>
+                    {draft.purchase_order_number} · Sin registrar
+                  </option>
+                )}
+              {folio.data.orders.map((o) => (
+                <option key={o.id} value={o.number}>
+                  {o.number}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <Field
+            label={orderLabel}
+            maxLength={50}
+            value={draft.purchase_order_number}
+            onChange={(e) => change({ purchase_order_number: e.target.value })}
+          />
+        )}
         {folio.data && (
           <div className="self-end">
             <button type="button" className="text-link" onClick={() => setOrderOpen(true)}>
               Registrar OC con PDF
             </button>
-            {folio.data.requires_order && !folio.data.orders.length && (
-              <p className="notice">
-                Solicita la OC. Mientras tanto puedes guardar un borrador sin SII.
-              </p>
-            )}
+            {folio.data.requires_order &&
+              !folio.data.orders.some((o) => o.number === draft.purchase_order_number) && (
+                <p className="notice">
+                  {folio.data.orders.length
+                    ? 'Selecciona una OC de este folio'
+                    : 'Solicita y registra la OC con su PDF'}{' '}
+                  antes de guardar con número SII.
+                  {!original?.sii_number && ' Puedes guardar un borrador sin SII.'}
+                </p>
+              )}
             {orderOpen &&
               createPortal(
                 <Dialog

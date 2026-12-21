@@ -12,6 +12,7 @@ import { getApiErrorMessage, isVersionConflict, RecordChangedError } from '../..
 import { documentError, uploadDocument, type FileFolder } from '../../api/files';
 import { useFormState } from '../../context/sessionDraft';
 import { DocumentPicker, ReviewLayout } from '../projects/Documents';
+import { hasPendingEntry, preventImplicitSubmit } from '../ui/entryForm';
 import { Dialog } from '../ui/Dialog';
 import { ErrorMessage, Loading } from '../ui/Feedback';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
@@ -160,7 +161,7 @@ export function RecordDialog({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending || changed || blocked || excess) return;
+    if (pending || changed || blocked || excess || hasPendingEntry(e.currentTarget)) return;
     if (
       Array.from(e.currentTarget.elements).some(
         (el) => el instanceof HTMLInputElement && el.validity.badInput,
@@ -171,7 +172,9 @@ export function RecordDialog({
     if (issue) {
       setError(issue);
       e.currentTarget
-        .querySelector<HTMLElement>('input:invalid:not(:disabled), select:invalid:not(:disabled)')
+        .querySelector<HTMLElement>(
+          'input:invalid:not(:disabled), select:invalid:not(:disabled), input[aria-invalid="true"]:not(:disabled)',
+        )
         ?.focus();
       return;
     }
@@ -192,7 +195,13 @@ export function RecordDialog({
     )
       return;
     if (!savedId && confirm && !window.confirm(confirm)) return;
-    if (file && path && !window.confirm('¿Reemplazar de forma permanente el archivo actual?'))
+    if (
+      file &&
+      path &&
+      !window.confirm(
+        '¿Reemplazar el archivo actual y enviar el anterior a la papelera de adjuntos?',
+      )
+    )
       return;
     setError('');
     setRepeat((e.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'another');
@@ -219,6 +228,7 @@ export function RecordDialog({
       <form
         className="flex max-h-[93dvh] flex-col"
         onSubmit={submit}
+        onKeyDown={preventImplicitSubmit}
         onChangeCapture={() => {
           setError('');
           mutation.reset();

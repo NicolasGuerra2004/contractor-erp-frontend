@@ -38,28 +38,28 @@ export function AmountFields({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Field
           label="Neto (CLP)"
-          inputMode="numeric"
+          kind="pesos"
           required
           className="font-mono"
           value={value.net_amount}
-          onChange={(e) => updateAmount('net_amount', e.target.value)}
+          onValue={(amount) => updateAmount('net_amount', amount)}
         />
         <Field
           label="IVA (CLP)"
-          inputMode="numeric"
+          kind="pesos"
           required
           className="font-mono"
           value={value.iva_amount}
-          onChange={(e) => updateAmount('iva_amount', e.target.value)}
+          onValue={(amount) => updateAmount('iva_amount', amount)}
         />
         <div className="col-span-2 sm:col-span-1">
           <Field
             label="Total (CLP)"
-            inputMode="numeric"
+            kind="pesos"
             required
             className="font-mono font-bold"
             value={value.total_amount}
-            onChange={(e) => change({ total_amount: e.target.value })}
+            onValue={(total_amount) => change({ total_amount })}
           />
         </div>
       </div>
@@ -69,7 +69,7 @@ export function AmountFields({
             Neto + IVA <b className="font-mono">{money(sum)}</b>
           </span>
           {String(sum) !== value.total_amount && (
-            <span className="text-warning">Revisa el total</span>
+            <span className="text-warning">El total debe ser igual al neto más el IVA.</span>
           )}
         </div>
       )}

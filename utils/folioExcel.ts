@@ -137,14 +137,7 @@ export function workbook(rows: TableProject[], origin: string) {
     ),
   );
   put('xl/styles.xml', styles());
-  const priority = { COMPLETED: 0, PENDING: 1, PAID: 2, CANCELLED: 3 };
-  rows = [...rows].sort(
-    (a, b) =>
-      priority[a.status] - priority[b.status] ||
-      a.date.localeCompare(b.date) ||
-      a.sheet - b.sheet ||
-      a.additional_number - b.additional_number,
-  );
+  // Keep the API order, including exact search matches, on every sheet.
   const site = new URL(origin);
   const base = site.protocol === 'https:' && site.hostname !== 'tauri.localhost' ? site.origin : '';
   names.forEach((_, index) => {

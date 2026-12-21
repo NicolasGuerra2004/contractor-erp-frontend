@@ -136,10 +136,25 @@ export function withVat(net: number) {
   return net + Math.round((net * 19) / 100);
 }
 
+export function nextInstallment(project: ProjectRecord) {
+  return project.payment_plan
+    ?.map((_, index) => index + 1)
+    .find(
+      (n) =>
+        !project.invoices.some(
+          (i) => i.sii_number != null && i.status !== 'CANCELLED' && i.installment_number === n,
+        ),
+    );
+}
+
 export function paymentLabel(mode: PaymentMode, number: number) {
   if (mode === 'SINGLE_PAYMENT' && number === 1) return 'Pago único';
   if (mode === 'DOWN_PAYMENT' && number <= 2) return number === 1 ? 'Anticipo' : 'Saldo';
   return 'Cuota ' + number;
+}
+
+function validAdvance(rate: string) {
+  return /^\d{1,2}([.,]\d{1,2})?$/.test(rate) && Number(rate.replace(',', '.')) > 0;
 }
 
 export function paymentRows(draft: ProjectDraft, equal = false) {
@@ -159,10 +174,9 @@ export function paymentRows(draft: ProjectDraft, equal = false) {
     expected_date: draft.payment_plan?.[i]?.expected_date ?? '',
   }));
   if (count === 2 && draft.advanceRate !== undefined) {
+    if (!validAdvance(draft.advanceRate)) return rows.map((row) => ({ ...row, amount: '' }));
     const rate = Number(draft.advanceRate.replace(',', '.'));
-    rows[0].amount = Number.isFinite(rate)
-      ? String(Math.round((gross * Math.round(rate * 100)) / 10000))
-      : '';
+    rows[0].amount = String(Math.round((gross * Math.round(rate * 100)) / 10000));
   }
   const balance = !equal && count === 3 && draft.adjustSecond ? 1 : count - 1;
   rows[balance].amount = String(
@@ -182,12 +196,8 @@ export function paymentIssue(draft: ProjectDraft) {
   if (draft.payment_plan === null) return;
   const rows = paymentRows(draft);
   const rate = draft.advanceRate;
-  if (
-    draft.payment_modality === 'DOWN_PAYMENT' &&
-    rate !== undefined &&
-    (!/^\d{1,2}([.,]\d{1,2})?$/.test(rate) || Number(rate.replace(',', '.')) <= 0)
-  )
-    return 'Ingresa un porcentaje mayor que 0 y menor que 100, con hasta dos decimales.';
+  if (draft.payment_modality === 'DOWN_PAYMENT' && rate !== undefined && !validAdvance(rate))
+    return 'El anticipo debe dejar un saldo por pagar. Usa un porcentaje entre 0,01 % y 99,99 %.';
   if (rows.some((row) => row.expected_date && !civilDate(row.expected_date)))
     return 'Revisa las fechas previstas.';
   if (
@@ -255,23 +265,24 @@ export function validateGeneral(draft: ProjectDraft) {
     draft.assignee_email.trim() &&
     (!draft.assignee.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.assignee_email.trim()))
   )
-    return 'Completa el nombre y el correo del responsable.';
+    return 'Si indicas un correo, escribe también el nombre del responsable y verifica el formato del correo.';
   if (!draft.client) return 'Selecciona o registra un cliente.';
   if (!integer(draft.sheet) || Number(draft.sheet) < 1)
-    return 'El folio debe ser un entero entre 1 y 2.147.483.647.';
+    return 'Escribe el número de folio sin puntos ni letras, entre 1 y 2.147.483.647.';
   if (!draft.title.trim()) return 'Ingresa el título del proyecto.';
   if (!civilDate(draft.date)) return 'Selecciona una fecha comercial válida.';
 }
 
 export function validateBudget(draft: ProjectDraft) {
   if (draft.percent !== null && !/^\d{1,6}(?:[.,]\d{1,2})?$/.test(draft.percent))
-    return 'Ingresa un porcentaje válido con hasta dos decimales, incluido el 0 %.';
-  if (!draft.details.some((d) => !d.heading)) return 'Agrega al menos una partida monetaria.';
+    return 'Ingresa un recargo de 0 % a 999.999,99 % con hasta dos decimales. Por ejemplo, 12,5.';
+  if (!draft.details.some((d) => !d.heading))
+    return 'Agrega al menos una partida con cantidad y precio unitario.';
   if (draft.percent === null && (!integer(draft.general_expenses) || !integer(draft.utilities)))
     return 'Ingresa un monto fijo en pesos enteros, incluido el cero.';
   const sum = breakdown(draft);
   if (sum == null || !integer(draft.total_net))
-    return 'Ingresa el total neto y utiliza pesos enteros entre 0 y 2.147.483.647.';
+    return 'Revisa los precios y el recargo. El total neto debe quedar entre $0 y $2.147.483.647.';
   if (sum > 0 && Number(draft.total_net) !== sum)
     return 'El total neto debe coincidir con la suma del costo, los gastos generales y la utilidad.';
   const numbers = new Set<string>();
@@ -285,7 +296,7 @@ export function validateBudget(draft: ProjectDraft) {
     if (!row.heading && !integer(row.unit_price))
       return `Revisa el precio unitario de la partida ${label}. Ingresa pesos enteros.`;
     if (itemTotal(row) === null)
-      return `Partida ${row.item_number}: usa una cantidad de 0,01 a 99.999.999,99 con hasta dos decimales. El precio y el total deben ser pesos enteros entre 0 y 2.147.483.647.`;
+      return `En la partida ${label}, usa una cantidad entre 0,01 y 99.999.999,99. El total de la partida no puede superar $2.147.483.647.`;
   }
   if (
     draft.details.reduce((s, d) => s + itemTotal(d)!, 0) !== Number(draft.total_cost) ||

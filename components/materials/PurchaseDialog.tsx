@@ -8,7 +8,7 @@ import {
   type PurchaseDocument,
 } from '../../types/finance.types';
 import { integer } from '../../utils/values';
-import { formatRut } from '../clients/rut';
+import { EntryInput } from '../ui/EntryInput';
 import { money } from '../dashboard/format';
 import type { Events } from '../finance/actions';
 import { AmountFields, ProjectPicker } from '../finance/Fields';
@@ -23,6 +23,7 @@ import {
 } from '../finance/forms';
 import { serverSummary } from '../finance/review';
 import { RecordDialog } from '../finance/RecordDialog';
+import { hasPendingEntry } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 
 interface Props extends Events {
@@ -143,8 +144,9 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
             draft.document_type === 'INVOICE' ? 'RUT del proveedor' : 'RUT del proveedor (opcional)'
           }
           value={draft.supplier_rut}
-          onBlur={() => change({ supplier_rut: formatRut(draft.supplier_rut) })}
-          onChange={(e) => change({ supplier_rut: e.target.value })}
+          kind="rut"
+          name="supplier-rut"
+          onValue={(supplier_rut) => change({ supplier_rut })}
         />
       </div>
       {draft.document_type !== 'INVOICE' && !draft.supplier_rut.trim() && (
@@ -203,12 +205,13 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
                   />
                 </td>
                 <td data-label="Neto (CLP)">
-                  <input
+                  <EntryInput
                     className="field text-right font-mono"
-                    inputMode="numeric"
+                    kind="positivePesos"
+                    required
                     aria-label={'Neto asignado ' + (index + 1)}
                     value={row.net_amount}
-                    onChange={(e) => edit(index, { net_amount: e.target.value })}
+                    onValue={(net_amount) => edit(index, { net_amount })}
                   />
                 </td>
                 <td className="self-end text-right">
@@ -216,7 +219,7 @@ export function PurchaseDialog({ project, document: doc, ...events }: Props) {
                     type="button"
                     className="icon-btn danger"
                     aria-label={'Quitar asignación ' + (index + 1)}
-                    onClick={() => remove(index)}
+                    onClick={(event) => !hasPendingEntry(event.currentTarget.form) && remove(index)}
                   >
                     <Trash2 size={16} />
                   </button>

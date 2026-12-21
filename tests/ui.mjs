@@ -91,7 +91,7 @@ test(
         auth &&= req.headers().authorization === 'Bearer ' + session;
         const json = (data) => route.fulfill({ json: data });
         if (path === 'auth/check-status') {
-          assert.equal(req.headers()['x-erp-client-version'], '0.2.3');
+          assert.equal(req.headers()['x-erp-client-version'], '0.2.4');
           if (required)
             return route.fulfill({
               status: 426,
@@ -312,7 +312,10 @@ test(
           await button('Cerrar').click();
           await page.setViewportSize({ width: 1366, height: 768 });
         }
-        assert.ok((await field('Total (CLP)').inputValue()) === parsed.total_amount);
+        assert.ok(
+          (await field('Total (CLP)').inputValue()) ===
+            Number(parsed.total_amount).toLocaleString('es-CL'),
+        );
         assert.equal(
           await field('Orden de compra (opcional)').inputValue(),
           parsed.purchase_order_number,
@@ -321,6 +324,19 @@ test(
         assert.ok((await field('Vencimiento').inputValue()) === dueFrom(parsed.issue_date, 90));
         step = 'guardar factura · ' + entry;
         assert.equal(sent.length, invoiceUploads);
+        const total = field('Total (CLP)');
+        const expected = Number(parsed.total_amount).toLocaleString('es-CL');
+        await total.fill('25x000');
+        await total.press('Tab');
+        assert.equal(await total.inputValue(), expected);
+        assert.equal(await total.getAttribute('aria-invalid'), 'true');
+        await button('Guardar factura').click();
+        assert.equal(await total.evaluate((el) => document.activeElement === el), true);
+        assert.equal(sent.length, invoiceUploads);
+        await total.press('Escape');
+        assert.equal(await total.getAttribute('aria-invalid'), 'false');
+        await total.press('Enter');
+        assert.equal(await total.inputValue(), expected);
         await button('Guardar factura').click();
         await page.getByText(/Factura guardada/).waitFor();
         assert.equal(sent.length, entry === 'ficha' ? 1 : 2);

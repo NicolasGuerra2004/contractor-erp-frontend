@@ -1,3 +1,4 @@
+import { nextInstallment } from '../components/projects/budget';
 import { ProjectState } from '../components/projects/ProjectCard';
 import { useClosure } from '../components/projects/closure';
 import { Orders } from '../components/projects/Orders';
@@ -388,29 +389,33 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
   const [notice, setNotice] = useState<string>(state?.notice ?? '');
   const [tab, setTab] = useFormState<Tab>(
     'finance-tab',
-    state?.addOrder
-      ? 'Documentación'
-      : state?.invoiceId || state?.installment || state?.billing
-        ? 'Facturación y cuotas'
-        : 'Resumen',
+    state?.section && tabs.some((t) => t.name === state.section)
+      ? state.section
+      : state?.addOrder
+        ? 'Documentación'
+        : state?.invoiceId || state?.installment || state?.billing
+          ? 'Facturación y cuotas'
+          : 'Resumen',
   );
   const attachment = state?.attachInvoice && project.invoices.find((i) => i.id === state.invoiceId);
   const [operation, setOperation] = useFormState<Operation | undefined>(
     'finance-action',
-    attachment
-      ? {
-          kind: 'attach',
-          id: attachment.id,
-          folder: 'invoices',
-          version: attachment.version,
-          path: attachment.pdf_path,
-          label: 'Factura N.º ' + attachment.sii_number,
-        }
-      : state?.invoiceId || state?.installment || state?.createInvoice
-        ? state?.pay
-          ? { kind: 'pay', id: state.invoiceId }
-          : { kind: 'invoice', id: state.invoiceId ?? undefined, installment: state.installment }
-        : undefined,
+    state?.purchaseId || state?.createPurchase
+      ? { kind: 'purchase', id: state.purchaseId }
+      : attachment
+        ? {
+            kind: 'attach',
+            id: attachment.id,
+            folder: 'invoices',
+            version: attachment.version,
+            path: attachment.pdf_path,
+            label: 'Factura N.º ' + attachment.sii_number,
+          }
+        : state?.invoiceId || state?.installment || state?.createInvoice
+          ? state?.pay
+            ? { kind: 'pay', id: state.invoiceId }
+            : { kind: 'invoice', id: state.invoiceId ?? undefined, installment: state.installment }
+          : undefined,
   );
   const report = useQuery({
     queryKey: ['reports', 'project', project.id],
@@ -495,17 +500,7 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             onClick={() =>
               open({
                 kind: 'invoice',
-                installment: project.payment_plan
-                  ?.map((_, index) => index + 1)
-                  .find(
-                    (n) =>
-                      !project.invoices.some(
-                        (i) =>
-                          i.sii_number != null &&
-                          i.status !== 'CANCELLED' &&
-                          i.installment_number === n,
-                      ),
-                  ),
+                installment: nextInstallment(project),
               })
             }
           >
@@ -601,7 +596,7 @@ export function ProjectDetailPage() {
         <div className="page">
           <Link className="text-link" to="/folios">
             <ArrowLeft size={15} />
-            Volver al tablero
+            Volver a folios
           </Link>
           <QueryFeedback error={project.error} retry={project.refetch} />
         </div>

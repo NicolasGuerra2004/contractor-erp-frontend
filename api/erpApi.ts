@@ -116,6 +116,8 @@ export function getApiErrorMessage(error: unknown): string {
       return 'Ese número de folio ya existe. Revisa el tablero o ingresa otro número.';
   }
   if (error.response.status === 404) {
+    if (url.startsWith('/retired-documents'))
+      return 'No se encontró el archivo en el almacenamiento. El registro sigue sin cambios.';
     if (url.startsWith('/debts'))
       return 'Esta cuenta ya no existe. Cierra el diálogo y revisa el listado actualizado.';
     if (url.startsWith('/files/'))

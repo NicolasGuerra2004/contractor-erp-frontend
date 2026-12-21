@@ -286,7 +286,7 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
             maxLength={50}
             value={draft.account_number}
             onChange={(e) => change({ account_number: e.target.value })}
-            placeholder="Opcional"
+            placeholder="Opcional, ej. 001234-5"
           />
           <label className="flex flex-col gap-1.5 font-medium">
             Descripción
@@ -303,6 +303,7 @@ function Editor({ action, ...events }: Events & { action: DebtAction }) {
           <label className="block font-medium">
             Monto (CLP)
             <Pesos
+              kind="positivePesos"
               label="Monto (CLP)"
               value={draft.amount}
               change={(amount) => change({ amount })}

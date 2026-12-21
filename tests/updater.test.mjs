@@ -9,12 +9,12 @@ import { manifest } from '../scripts/manifest.mjs';
 test('Tauri verifies signatures and rejects tampering, false versions and insecure transport', () => {
   const previous = process.env.ERP_TEST_PREVIOUS_UPDATES;
   if (previous) {
-    const name = 'contractor-erp-0.2.2-x64.exe';
+    const name = 'contractor-erp-0.2.3-x64.exe';
     return checkSignature(
       readFileSync(join(previous, name)),
       readFileSync(join(previous, '../..', name + '.sig'), 'utf8'),
       readFileSync(join(previous, '../../updater.pub'), 'utf8'),
-      '0.2.2',
+      '0.2.3',
     );
   }
   const root = mkdtempSync(join(tmpdir(), 'erp-test-'));

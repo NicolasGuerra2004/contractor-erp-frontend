@@ -184,14 +184,28 @@ function sign(rehearsal, out) {
   }
 }
 
+// The optional typeface and its license are the only fixed assets besides the icons.
+const fontFiles = {
+  'fonts/ibm-plex-serif/IBMPlexSerif-Bold.woff2':
+    '3b9eb99793dd9fed419aaf1af03559ea28bac17b7cb6146e7f8fc3db813621fe',
+  'fonts/ibm-plex-serif/IBMPlexSerif-Regular.woff2':
+    '024ebce13cec984b46e350dd85fa7c01105c777e116bfe95f097ad7fa93f39f2',
+  'fonts/ibm-plex-serif/IBMPlexSerif-SemiBold.woff2':
+    '030d808e82f99ebe5c21d50745bd06e5ce16ad9e94b360f5adcc19362beb5344',
+  'fonts/ibm-plex-serif/LICENSE.txt':
+    '7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da',
+};
 function checkAssets(root, staged = false) {
-  assert.deepEqual(files('public'), ['favicon.svg', 'icons.svg']);
+  const approved = ['favicon.svg', 'icons.svg', ...Object.keys(fontFiles)].sort();
+  assert.deepEqual(files('public'), approved);
   const list = files(root).filter((name) => !staged || !name.startsWith('updates/'));
-  for (const required of ['_headers', 'index.html', 'favicon.svg', 'icons.svg'])
+  for (const required of ['_headers', 'index.html', ...approved])
     assert.ok(list.includes(required));
   let hasApi = false;
   for (const name of list) {
-    assert.match(
+    if (Object.hasOwn(fontFiles, name)) {
+      assert.equal(sha(readFileSync(join(root, name))), fontFiles[name], name);
+    } else assert.match(
       name,
       /^(?:index\.html|_headers|(?:favicon|icons)\.svg|assets\/[\w.-]+-[\w-]{8}\.(?:m?js|css|woff2))$/,
     );
@@ -227,8 +241,12 @@ async function checkPrevious(previous) {
     releaseConfig.previousPackage,
     'Unknown previous package',
   );
+  assert.equal(old.frontendOnly, false);
+  assert.equal(old.id, releaseConfig.previousApiImage.index);
+  assert.equal(old.manifestDigest, releaseConfig.previousApiImage.linuxAmd64);
   const sums = json(join(prior, 'sha256.json'));
   for (const file of [
+    'api.tar',
     'release.json',
     'updater.pub',
     'latest.json',
@@ -245,7 +263,7 @@ async function checkPrevious(previous) {
     const original = Object.keys(sources.files).filter((k) =>
       k.startsWith('api/src/database/migrations/'),
     );
-    assert.equal(original.length, previousVersion === '0.2.2' ? 8 : 10);
+    assert.equal(original.length, 10);
     for (const key of original)
       assert.equal(await hash(join(backendRoot, key.slice(4))), sources.files[key], key);
   }
@@ -325,6 +343,7 @@ function stageSite(out, previous, root = dist) {
   const updates = join(site, 'updates');
   const list = checkAssets(root);
   mkdirSync(join(site, 'assets'), { recursive: true });
+  mkdirSync(join(site, 'fonts/ibm-plex-serif'), { recursive: true });
   for (const name of list) copyFileSync(join(root, name), join(site, name));
   for (const name of historicalNames) copyFileSync(join(previous, name), join(updates, name));
   copyFileSync(join(previous, previousName), join(updates, previousName));
@@ -428,10 +447,10 @@ function checkRuntime(expected, modules) {
   const migrations = code.filter((n) => n.startsWith('database/migrations/'));
   const db = require('./dist/database/release-schema');
   db.checkReleaseFiles();
-  assert.equal(db.sourceVersion, '0.2.2');
-  assert.equal(db.targetVersion, '0.2.3');
-  assert.equal(db.previous.length, 8);
-  assert.deepEqual(db.pending, ['InvoiceWorkflow1797380000000', 'AlertPreferences1797390000000']);
+  assert.equal(db.sourceVersion, '0.2.3');
+  assert.equal(db.targetVersion, '0.2.4');
+  assert.equal(db.previous.length, 10);
+  assert.deepEqual(db.pending, ['RetiredDocuments1797400000000']);
   assert.equal(migrations.length, db.current.length);
   assert.ok(migrations.includes('database/migrations/1797360000000-PaymentPlans.js'));
   assert.ok(migrations.includes('database/migrations/1797350000000-FolioWorkflow.js'));

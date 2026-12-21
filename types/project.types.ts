@@ -93,6 +93,7 @@ export interface ProjectRecord extends Project {
   billing_revision?: string;
   details: BudgetItem[];
   invoices: Invoice[];
+  materials?: { id: string }[];
   orders: { id: string; number: string; date: string; pdf_path: string }[];
   progress: {
     issued: number;
@@ -106,6 +107,14 @@ export interface ProjectRecord extends Project {
     pending_payment: number;
     can_close: boolean;
     can_close_with_adjustment: boolean;
+  };
+}
+
+export function projectBalances({ billing, status }: Project) {
+  if (!billing) return;
+  return {
+    toInvoice: status === 'PAID' ? 0 : Math.max(0, billing.gross - billing.invoiced),
+    toCollect: billing.invoiced - billing.paid,
   };
 }
 

@@ -17,7 +17,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { manifest } from '../scripts/manifest.mjs';
 
-const versions = ['0.2.2', '0.2.3'];
+const versions = ['0.2.3', '0.2.4'];
 const lab = resolve('release.local', 'LAB-' + Date.now());
 const work = join(lab, '.build');
 const root = 'https://localhost:8443/updates/';

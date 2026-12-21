@@ -11,6 +11,7 @@ import {
 import { ClientList } from '../clients/ClientList';
 import { formatRut } from '../clients/rut';
 import { dueDate, money } from '../dashboard/format';
+import { hasPendingEntry } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 import { Pesos } from '../ui/Pesos';
 import {
@@ -47,7 +48,8 @@ export function ProjectGeneral({
         )
       ).data,
   });
-  const [choosing, setChoosing] = useState(!draft.client);
+  const [changingClient, setChangingClient] = useState<string>();
+  const choosing = !draft.client || changingClient === draft.client.id;
   return (
     <>
       <section className="space-y-3">
@@ -62,7 +64,7 @@ export function ProjectGeneral({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setChoosing(!choosing)}
+                  onClick={() => setChangingClient(choosing ? undefined : draft.client?.id)}
                 >
                   <Search size={14} />
                   {choosing ? 'Cerrar búsqueda' : 'Cambiar cliente'}
@@ -88,7 +90,7 @@ export function ProjectGeneral({
           </div>
         )}
         <label className="block">
-          Requiere orden de compra
+          ¿Se requiere orden de compra para facturar?
           <select
             className="field mt-1.5"
             value={
@@ -101,10 +103,16 @@ export function ProjectGeneral({
                 Sin definir · folio histórico
               </option>
             )}
-            <option value="yes">Sí, antes de emitir</option>
+            <option value="yes">Sí</option>
             <option value="no">No</option>
           </select>
         </label>
+        {draft.requires_order && (
+          <p className="notice">
+            Puedes guardar el folio sin OC. Antes de guardar una factura con número SII, registra la
+            OC con su PDF y selecciónala en la factura. Puedes usarla en varias facturas.
+          </p>
+        )}
         {locked && (
           <p className="notice">
             El cliente y la modalidad de pago están bloqueados porque hay facturas activas.
@@ -114,7 +122,7 @@ export function ProjectGeneral({
           <ClientList
             onSelect={(client) => {
               change({ client });
-              setChoosing(false);
+              setChangingClient(undefined);
             }}
           />
         )}
@@ -125,10 +133,10 @@ export function ProjectGeneral({
           <Field
             label="N.º de folio"
             required
-            inputMode="numeric"
+            kind="identifier"
             disabled={editing || isAdditional}
             value={draft.sheet}
-            onChange={(e) => change({ sheet: e.target.value })}
+            onValue={(sheet) => change({ sheet })}
           />
           {!!draft.additional_number && (
             <Field label="Número adicional" disabled value={draft.additional_number} />
@@ -258,7 +266,8 @@ export function PaymentSection({
               value={id}
               className="accent-primary"
               checked={draft.payment_modality === id}
-              onChange={() =>
+              onChange={(event) =>
+                !hasPendingEntry(event.currentTarget.form) &&
                 change({
                   payment_modality: id as PaymentMode,
                   payment_plan: undefined,
@@ -306,6 +315,7 @@ export function PaymentSection({
                   className="field mt-1"
                   value={percentage ? 'rate' : 'amount'}
                   onChange={(e) =>
+                    !hasPendingEntry(e.currentTarget.form) &&
                     change({
                       payment_plan: rows,
                       advanceRate:
@@ -326,9 +336,10 @@ export function PaymentSection({
               {percentage && (
                 <Field
                   label="Anticipo (%)"
-                  inputMode="decimal"
-                  value={draft.advanceRate}
-                  onChange={(e) => change({ advanceRate: e.target.value })}
+                  kind="advance"
+                  required
+                  value={draft.advanceRate ?? ''}
+                  onValue={(advanceRate) => change({ advanceRate })}
                 />
               )}
             </div>
@@ -361,6 +372,7 @@ export function PaymentSection({
                   <label className="text-xs text-muted">
                     Monto ($)
                     <Pesos
+                      kind="payment"
                       value={row.amount}
                       label={'Monto de ' + label}
                       change={(amount) => change(editPayment(draft, i, amount))}

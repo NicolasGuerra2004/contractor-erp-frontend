@@ -104,6 +104,11 @@ function Sidebar({
           )}
         </summary>
         <div className="space-y-2 px-1 pb-2">
+          {user.roles.includes('admin') && (
+            <NavLink className="text-link block" to="/papelera" onClick={dismiss}>
+              {collapsed ? 'Archivos' : 'Papelera de adjuntos'}
+            </NavLink>
+          )}
           <button className="text-link" title="Cambiar contraseña" onClick={changePassword}>
             {collapsed ? 'Clave' : 'Cambiar contraseña'}
           </button>

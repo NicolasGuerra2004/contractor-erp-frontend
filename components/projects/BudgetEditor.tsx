@@ -1,8 +1,10 @@
+import { EntryInput } from '../ui/EntryInput';
 import { Pesos } from '../ui/Pesos';
 import { Plus, Trash2 } from 'lucide-react';
 import { units, type Unit } from '../../types/project.types';
 import { money, quantity } from '../dashboard/format';
 import { useState } from 'react';
+import { hasPendingEntry } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 import {
   equivalentPercent,
@@ -82,10 +84,18 @@ export function BudgetEditor({ draft, change }: Props) {
         <h2 className="section-title">Gastos generales y utilidades</h2>
         <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div role="group" aria-label="Método de cálculo" className="segmented">
-            <button type="button" aria-pressed={percentage} onClick={() => switchMode(true)}>
+            <button
+              type="button"
+              aria-pressed={percentage}
+              onClick={(event) => !hasPendingEntry(event.currentTarget.form) && switchMode(true)}
+            >
               Porcentaje (%)
             </button>
-            <button type="button" aria-pressed={!percentage} onClick={() => switchMode(false)}>
+            <button
+              type="button"
+              aria-pressed={!percentage}
+              onClick={(event) => !hasPendingEntry(event.currentTarget.form) && switchMode(false)}
+            >
               Monto fijo ($)
             </button>
           </div>
@@ -94,9 +104,9 @@ export function BudgetEditor({ draft, change }: Props) {
               <Field
                 label="Porcentaje del costo directo"
                 required
-                inputMode="decimal"
+                kind="markup"
                 value={draft.percent ?? ''}
-                onChange={(e) => change({ percent: e.target.value })}
+                onValue={(percent) => change({ percent })}
               />
               <div className="calculated">
                 Monto calculado <strong>{validAmount ? money(extra) : '—'}</strong>
@@ -189,7 +199,8 @@ export function BudgetEditor({ draft, change }: Props) {
           <div>
             <h2 className="section-title">Partidas del presupuesto</h2>
             <p className="text-xs text-muted">
-              Costos estimados de la obra. Las compras se registran por separado.
+              Cantidad con hasta dos decimales, por ejemplo 1,5. Precio en pesos enteros, por
+              ejemplo 20.000.
             </p>
           </div>
           <button type="button" className="text-link" onClick={() => add(true)}>
@@ -223,12 +234,13 @@ export function BudgetEditor({ draft, change }: Props) {
                   <tr key={index}>
                     <td className="self-center px-2 font-mono font-semibold text-primary lg:w-12 lg:text-center">
                       <span className="lg:hidden">Ítem </span>
-                      <input
+                      <EntryInput
+                        kind="item"
                         required
                         className="field h-9 w-16"
                         aria-label={'Ítem ' + (index + 1)}
-                        value={row.item_number}
-                        onChange={(e) => update(index, { item_number: e.target.value })}
+                        value={String(row.item_number)}
+                        onValue={(item_number) => update(index, { item_number })}
                       />
                     </td>
                     <td data-label="Descripción" className="col-span-2 p-1">
@@ -264,18 +276,19 @@ export function BudgetEditor({ draft, change }: Props) {
                           </select>
                         </td>
                         <td data-label="Cantidad" className="p-1 lg:w-24">
-                          <input
+                          <EntryInput
+                            kind="quantity"
+                            name={'quantity-' + index}
                             className="field h-8 text-right font-mono text-xs"
                             required
-                            inputMode="decimal"
-                            pattern="[0-9]+([.,][0-9]{1,2})?"
                             aria-label={`Cantidad ${row.item_number}`}
                             value={row.quantity}
-                            onChange={(e) => update(index, { quantity: e.target.value })}
+                            onValue={(quantity) => update(index, { quantity })}
                           />
                         </td>
                         <td data-label="Precio unitario" className="p-1 lg:w-32">
                           <Pesos
+                            name={'price-' + index}
                             label={`Precio unitario ${row.item_number}`}
                             value={row.unit_price}
                             change={(unit_price) => update(index, { unit_price })}
@@ -298,7 +311,9 @@ export function BudgetEditor({ draft, change }: Props) {
                         type="button"
                         title="Eliminar partida"
                         aria-label={`Quitar partida ${row.item_number}`}
-                        onClick={() => remove(index)}
+                        onClick={(event) =>
+                          !hasPendingEntry(event.currentTarget.form) && remove(index)
+                        }
                       >
                         <Trash2 size={16} />
                       </button>

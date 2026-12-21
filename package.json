@@ -1,7 +1,7 @@
 {
   "name": "contractor-erp-frontend",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "scripts": {
     "desktop": "node scripts/desktop.mjs",
@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
     "@tauri-apps/api": "^2.13.0",

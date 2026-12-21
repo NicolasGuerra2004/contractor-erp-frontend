@@ -1,3 +1,4 @@
+import { EntryInput, type EntryProps } from './EntryInput';
 import { dueDate, periodLabel } from '../dashboard/format';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
@@ -5,7 +6,7 @@ import type { ComponentProps } from 'react';
 type FieldProps = ComponentProps<'input'> & {
   label: string;
   icon?: LucideIcon;
-};
+} & (EntryProps | { kind?: never });
 
 export function Field({ label, icon: Icon, className = '', ...props }: FieldProps) {
   const date = typeof props.value === 'string' ? props.value : '';
@@ -38,11 +39,15 @@ export function Field({ label, icon: Icon, className = '', ...props }: FieldProp
             aria-hidden
           />
         )}
-        <input
-          aria-label={label}
-          {...props}
-          className={`field ${display ? 'civil-date' : ''} ${Icon ? 'pl-9' : ''} ${className}`}
-        />
+        {props.kind ? (
+          <EntryInput aria-label={label} {...props} className={`field ${className}`} />
+        ) : (
+          <input
+            aria-label={label}
+            {...props}
+            className={`field ${display ? 'civil-date' : ''} ${Icon ? 'pl-9' : ''} ${className}`}
+          />
+        )}
         {display && (
           <span
             aria-hidden

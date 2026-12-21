@@ -333,7 +333,7 @@ test(
               difference: 856800,
               settled: false,
               pending_invoice: 856800,
-              pending_payment: 856800,
+              pending_payment: 0,
               can_close: false,
             },
           });
@@ -385,7 +385,14 @@ test(
         page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
       const visible = (text) => page.getByText(text, { exact: true }).first().waitFor();
       const capture = async (name, fullPage = false) => {
-        await page.evaluate(() => document.fonts.ready);
+        const differentFonts = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const family = getComputedStyle(document.body).fontFamily;
+          return Array.from(document.querySelectorAll('input, textarea, select, button, .font-mono'))
+            .filter((el) => el.getClientRects().length && getComputedStyle(el).fontFamily !== family)
+            .map((el) => el.tagName + ' ' + el.className);
+        });
+        assert.deepEqual(differentFonts, [], name + ' usa otra fuente en los controles o cifras');
         assert.deepEqual(errors, []);
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -410,18 +417,41 @@ test(
       await click('Cancelar');
       await visible(work.title);
       await capture('tablero');
+      await visible('Folio #1045');
+      const currentSection = page.locator('.folio-tabs button[aria-pressed="true"]');
+      assert.match(await currentSection.innerText(), /^Facturas/);
+      await page.locator('.folio-row').filter({ hasText: '#1046' }).press('Enter');
+      await visible('Folio #1046');
+      assert.equal(await currentSection.innerText(), 'Datos de obra');
+      await visible('Presupuesto neto');
+      await page.locator('.folio-tabs button').filter({ hasText: 'Facturas' }).click();
+      await visible('Sin facturas registradas.');
+      await click('Datos de obra');
+      const previewReads = detailReads;
       await click('Tabla');
       await page.getByRole('table', { name: 'Listado de folios' }).waitFor();
-      await page.getByLabel('Orden de folio').selectOption('ASC');
-      await page.getByRole('button', { name: /^Completados ·/ }).click();
+      assert.equal(await page.locator('tr[aria-current="true"] a').first().innerText(), '#1046');
+      await click('Lista');
+      await visible('Folio #1046');
+      await click('Tabla');
+      await click('Mayor a menor');
+      await visible('Menor a mayor');
+      assert.equal(await page.locator('th[aria-sort]').getAttribute('aria-sort'), 'ascending');
+      await click('Folio');
+      await visible('Mayor a menor');
+      await page.getByLabel('Filtrar por estado').selectOption('COMPLETED');
       await page.waitForFunction(() => document.querySelectorAll('main tbody tr').length === 2);
       await capture('tabla');
-      assert.equal(detailReads, 0);
-      await page.getByRole('link', { name: '#1045', exact: true }).click();
+      assert.equal(detailReads, previewReads);
+      await page.getByRole('link', { name: '#1045', exact: true }).press('Enter');
       await visible('Requisitos para cerrar como pagado');
       assert.equal(await page.getByRole('button', { name: 'Cerrar como pagado' }).count(), 0);
       await capture('ficha', true);
       await click('Registrar compra');
+      const allocation = page.getByLabel('Neto asignado 1', { exact: true });
+      await allocation.fill('20.000');
+      await allocation.press('Enter');
+      assert.equal(await allocation.inputValue(), '20.000');
       await click('Cancelar');
       await nav('Inicio');
       await page.getByRole('link', { name: /Vencen hoy/ }).click();
@@ -467,7 +497,10 @@ test(
       await capture('inicio-amplio');
       await page.getByRole('link', { name: 'Registrar factura', exact: true }).click();
       await click('Registrar manualmente');
-      await page.getByLabel('Número SII (opcional)').fill('12');
+      const sii = page.getByLabel('Número SII (opcional)');
+      await sii.pressSequentially('0a1e+2');
+      await sii.press('Enter');
+      assert.equal(await sii.inputValue(), '12');
       let discards = 0;
       const discard = () => {
         discards++;
@@ -480,9 +513,34 @@ test(
       await nav('Folios');
       await page.locator('main').getByRole('link', { name: 'Nuevo folio' }).click();
       await click('Crear manualmente');
+      await click('Nuevo cliente');
+      const rut = page.getByLabel('RUT', { exact: true });
+      await rut.pressSequentially('12345x6785');
+      await rut.press('Enter');
+      assert.equal(await rut.inputValue(), '12.345.678-5');
+      const phone = page.getByLabel('Teléfono (opcional)');
+      await phone.pressSequentially('+56 9 1234x5678');
+      assert.equal(await phone.inputValue(), '+56 9 12345678');
+      await click('Cerrar cliente');
       await click('Seleccionar');
-      await page.getByLabel('N.º de folio').fill('1050');
-      await page.getByLabel('Título del proyecto').fill('Reparación de terraza');
+      const sheet = page.getByLabel('N.º de folio');
+      await sheet.fill('15abc');
+      assert.equal(await sheet.inputValue(), '');
+      await sheet.pressSequentially('00a1.0-e50');
+      await sheet.press('Enter');
+      assert.equal(await sheet.inputValue(), '1050');
+      const title = page.getByLabel('Título del proyecto');
+      await title.fill('Reparación de terraza');
+      await title.press('Enter');
+      await page.getByLabel('Fecha comercial').press('Enter');
+      assert.equal(await sheet.isVisible(), true);
+      await sheet.fill('123abcd');
+      await sheet.press('Tab');
+      await click('Siguiente');
+      assert.equal(await sheet.getAttribute('aria-invalid'), 'true');
+      await click('Conservar 1050');
+      assert.equal(await sheet.getAttribute('aria-invalid'), 'false');
+      assert.equal(await sheet.inputValue(), '1050');
       await click('Siguiente');
       await click('Monto fijo ($)');
       await visible('Agrega un costo directo para calcular el porcentaje.');
@@ -492,7 +550,31 @@ test(
       await page
         .getByLabel('Descripción 1', { exact: true })
         .fill('Suministro e instalación de revestimiento exterior');
-      await page.getByLabel('Precio unitario 1', { exact: true }).fill('250000');
+      const quantity = page.getByLabel('Cantidad 1', { exact: true });
+      await quantity.fill('1.200,50');
+      await quantity.press('Enter');
+      assert.equal(await quantity.inputValue(), '1.200,5');
+      await quantity.fill('1.25');
+      await quantity.press('Enter');
+      assert.equal(await quantity.inputValue(), '1,25');
+      await quantity.fill('01,00');
+      await quantity.press('Tab');
+      assert.equal(await quantity.inputValue(), '1');
+      const price = page.getByLabel('Precio unitario 1', { exact: true });
+      await price.pressSequentially('20.00');
+      await price.press('Enter');
+      assert.equal(await price.getAttribute('aria-invalid'), 'true');
+      await price.fill('.000');
+      await price.press('Enter');
+      assert.equal(await price.getAttribute('aria-invalid'), 'true');
+      await click('Siguiente');
+      assert.equal(await price.isVisible(), true);
+      await price.press('Escape');
+      assert.equal(await price.getAttribute('aria-invalid'), 'false');
+      await price.fill('0');
+      await price.press('Enter');
+      assert.equal(await price.inputValue(), '0');
+      await price.pressSequentially('250.a000');
       await page.keyboard.press('Tab');
       await visible('$300.000');
       await capture('presupuesto');
@@ -500,7 +582,15 @@ test(
       await capture('presupuesto-movil');
       await click('Siguiente');
       await page.getByLabel('Anticipo', { exact: true }).check();
-      await page.getByLabel('Anticipo (%)', { exact: true }).fill('30');
+      const advance = page.getByLabel('Anticipo (%)', { exact: true });
+      await advance.fill('100');
+      await advance.press('Enter');
+      assert.equal(await advance.getAttribute('aria-invalid'), 'true');
+      await click('Siguiente');
+      assert.equal(await advance.isVisible(), true);
+      await advance.fill('30,00');
+      await advance.press('Enter');
+      assert.equal(await advance.inputValue(), '30');
       await visible('$107.100');
       await visible('$249.900');
       await capture('anticipo-movil');
@@ -541,6 +631,35 @@ test(
       await visible('Historial del servicio');
       await click('Cerrar historial');
       await click('Nueva cuenta');
+      const cost = page.getByLabel('Monto (CLP)', { exact: true });
+      await cost.fill('0');
+      await cost.press('Enter');
+      assert.equal(await cost.getAttribute('aria-invalid'), 'true');
+      await cost.fill('20,50');
+      await cost.press('Tab');
+      assert.equal(await cost.getAttribute('aria-invalid'), 'true');
+      await cost.fill('$ 20.000,00');
+      await cost.press('Tab');
+      assert.equal(await cost.inputValue(), '20.000');
+      assert.equal(await cost.getAttribute('aria-invalid'), 'false');
+      await cost.focus();
+      await cost.evaluate((el) => el.setSelectionRange(1, 3));
+      await page.keyboard.insertText('56');
+      assert.equal(await cost.inputValue(), '25600');
+      await cost.press('Backspace');
+      assert.equal(await cost.inputValue(), '2500');
+      await cost.press('End');
+      await cost.press('1');
+      await cost.press('Enter');
+      assert.equal(await cost.inputValue(), '25.001');
+      await cost.fill('25x000');
+      await cost.press('Enter');
+      assert.equal(await cost.inputValue(), '25.001');
+      assert.equal(await cost.getAttribute('aria-invalid'), 'true');
+      await cost.fill('26000');
+      await cost.press('Tab');
+      assert.equal(await cost.getAttribute('aria-invalid'), 'false');
+      assert.equal(await cost.inputValue(), '26.000');
       const period = page.getByRole('group', { name: 'Período de la cuenta' });
       const year = today.slice(0, 4);
       const month = period.getByLabel('Mes', { exact: true });
@@ -555,6 +674,16 @@ test(
       await capture('cuenta-mensual-movil');
       await page.getByLabel('Pago único', { exact: true }).check();
       assert.equal(await page.getByLabel('Período de la cuenta').inputValue(), year + '-02');
+      const description = page.getByRole('dialog').locator('textarea').first();
+      await description.fill('Línea 1');
+      await description.press('Enter');
+      assert.equal(await description.inputValue(), 'Línea 1\n');
+      const form = page.getByRole('dialog').locator('form');
+      await form.evaluate((el) => el.addEventListener('submit', () => (el.dataset.sent = 'yes')));
+      await page.getByLabel('Período de la cuenta').press('Enter');
+      await page.getByLabel('Fecha de vencimiento', { exact: true }).press('Enter');
+      await page.getByLabel('Empresa proveedora').press('Enter');
+      assert.equal(await form.getAttribute('data-sent'), null);
       await capture('nueva-cuenta-movil');
       await click('Cancelar');
       await page.setViewportSize({ width: 1366, height: 768 });
@@ -584,6 +713,8 @@ test(
           await click('Siguiente');
           await click('Guardar cambios');
         } else {
+          if (path === '/folios')
+            await page.locator('.folio-row').filter({ hasText: '#1046' }).click();
           await page.getByLabel('Estado del folio 1046').selectOption('COMPLETED');
           await click('Confirmar cambio');
         }
@@ -601,22 +732,27 @@ test(
       await click('Registrar factura');
       await click('Registrar manualmente');
       const amount = (label) => page.getByLabel(label + ' (CLP)', { exact: true });
-      assert.equal(await amount('Total').inputValue(), '856800');
+      assert.equal(await amount('Total').inputValue(), '856.800');
+      await amount('Neto').fill('20.000');
+      await amount('Neto').press('Enter');
+      assert.equal(await amount('IVA').inputValue(), '3.800');
+      assert.equal(await amount('Total').inputValue(), '23.800');
       await amount('Neto').fill('50');
       assert.equal(await amount('IVA').inputValue(), '10');
       await amount('IVA').fill('9');
       assert.equal(await amount('Total').inputValue(), '59');
       await click('Usar saldo por facturar');
-      assert.equal(await amount('Neto').inputValue(), '720000');
+      assert.equal(await amount('Neto').inputValue(), '720.000');
       await click('Cancelar');
       await page.goto(base + '/folios?vista=tabla');
+      await click('Exportar');
       const [download] = await Promise.all([
         page.waitForEvent('download'),
         click('Exportar Excel'),
       ]);
       assert.match(download.suggestedFilename(), /\.xlsx$/);
       assert.equal(readFileSync(await download.path()).toString('ascii', 0, 2), 'PK');
-      // The original card disappears from its column before the offer is accepted.
+      // Finishing a job still offers closure after the summary refreshes.
       work.status = 'PENDING';
       await page.goto(base + '/folios');
       const status = page.getByLabel('Estado del folio 1045');

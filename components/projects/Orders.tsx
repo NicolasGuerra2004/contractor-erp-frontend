@@ -5,6 +5,7 @@ import { refreshProjects } from '../../api/projects';
 import { useFormState } from '../../context/sessionDraft';
 import { projectFolio, type ProjectRecord } from '../../types/project.types';
 import { dueDate, money } from '../dashboard/format';
+import { preventImplicitSubmit } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 import { useImperativeHandle, type Ref } from 'react';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
@@ -115,6 +116,7 @@ export function Orders({
       ))}
       {open && (
         <form
+          onKeyDown={preventImplicitSubmit}
           onSubmit={(e) => {
             e.stopPropagation();
             e.preventDefault();

@@ -8,6 +8,8 @@ import { useFormState } from '../../context/sessionDraft';
 import type { Client, ClientInput } from '../../types/client.types';
 import { Dialog } from '../ui/Dialog';
 import { ErrorMessage, Loading } from '../ui/Feedback';
+import { hasPendingEntry, preventImplicitSubmit } from '../ui/entryForm';
+import { entryIssue } from '../ui/entry';
 import { Field } from '../ui/Field';
 import { confirmDiscard } from '../ui/useFormGuard';
 import { formatRut, validRut } from './rut';
@@ -57,11 +59,15 @@ export function ClientDialog({ client, onSaved, onClose, onDirty }: ClientDialog
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending || changed) return;
+    if (mutation.isPending || changed || hasPendingEntry(event.currentTarget)) return;
     if (!validRut(rut))
       return setError('Ingresa un RUT chileno válido, incluido el dígito verificador.');
     if (name.trim().length < 2)
       return setError('El nombre o razón social debe tener al menos dos caracteres.');
+    if (phone !== client?.phone && entryIssue('phone', phone))
+      return setError('Revisa el teléfono. Puedes usar el formato +56 9 1234 5678.');
+    if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
+      return setError('Revisa el correo del cliente. Usa un formato como nombre@empresa.cl.');
     setError('');
     mutation.mutate({
       name: name.trim(),
@@ -76,6 +82,7 @@ export function ClientDialog({ client, onSaved, onClose, onDirty }: ClientDialog
     <Dialog label={title} className="dialog-panel max-w-lg" onDismiss={close}>
       <form
         onSubmit={submit}
+        onKeyDown={preventImplicitSubmit}
         onChange={() => {
           setDirty(true);
           onDirty(true);
@@ -99,16 +106,17 @@ export function ClientDialog({ client, onSaved, onClose, onDirty }: ClientDialog
             required
             value={rut}
             placeholder="12.345.678-5"
-            onChange={(e) => setRut(e.target.value)}
-            onBlur={() => setRut(formatRut(rut))}
+            kind="rut"
+            onValue={setRut}
           />
           <Field
             label="Teléfono (opcional)"
             name="phone"
             type="tel"
-            maxLength={20}
+            kind="phone"
+            placeholder="+56 9 1234 5678"
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            onValue={setPhone}
           />
           <div className="sm:col-span-2">
             <Field
@@ -126,6 +134,7 @@ export function ClientDialog({ client, onSaved, onClose, onDirty }: ClientDialog
               label="Correo electrónico (opcional)"
               name="email"
               type="email"
+              maxLength={254}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />

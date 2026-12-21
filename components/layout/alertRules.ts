@@ -13,7 +13,7 @@ export const labels: Record<Alert['kind'], string> = {
   excess: 'Revisar exceso de facturación',
   plan_overdue: 'Fecha prevista superada',
   plan_soon: 'Preparar factura',
-  plan_undated: 'Cuota sin fecha prevista',
+  plan_undated: 'Por facturar · Cuota sin fecha prevista',
   settled: 'Cerrar folio',
   adjustable: 'Cerrar con ajuste',
   account_overdue: 'Cuenta vencida',

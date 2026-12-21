@@ -174,7 +174,7 @@ export function creditDraft(invoice: Invoice) {
 export type CreditDraft = ReturnType<typeof creditDraft>;
 export function creditError(note: CreditDraft, issue: string) {
   if (!positive(note.number) || !civilDate(note.date))
-    return 'Ingresa el número y la fecha de la nota de crédito.';
+    return 'La nota de crédito necesita un número mayor que cero y una fecha válida.';
   if (note.date < issue.slice(0, 10))
     return 'La nota de crédito no puede ser anterior a la emisión.';
 }
@@ -212,7 +212,7 @@ export function invoiceError(draft: InvoiceDraft, existing?: InvoiceRecord) {
   if (draft.purchase_order_number.trim().length > 50)
     return 'La orden de compra admite hasta 50 caracteres.';
   if (draft.sii_number && !positive(draft.sii_number))
-    return 'El número SII debe ser un entero positivo.';
+    return 'Ingresa el número SII sin puntos ni letras, entre 1 y 2.147.483.647.';
   if (existing?.sii_number != null && !draft.sii_number)
     return 'No puedes quitar un número SII asignado.';
   if (!draft.sii_number && draft.status !== 'PENDING')
