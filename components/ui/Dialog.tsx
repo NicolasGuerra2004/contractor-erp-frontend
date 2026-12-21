@@ -10,7 +10,7 @@ interface DialogProps {
 export function Dialog({ label, className, onDismiss, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
-  // Cerrar antes de desmontar el nodo permite al navegador devolver el foco al botón de origen.
+  // Close before unmount so the browser can return focus to the trigger.
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();

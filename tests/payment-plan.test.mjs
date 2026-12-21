@@ -20,7 +20,7 @@ import {
 
 const base = { ...initialDraft(), client: { id: 'client' }, total_net: '100' };
 
-test('un pago, anticipo o tres cuotas suman exactamente el total bruto, incluso al redondear', () => {
+test('all three payment modes sum to the gross total after rounding', () => {
   for (const [mode, count] of [
     ['SINGLE_PAYMENT', 1],
     ['DOWN_PAYMENT', 2],
@@ -41,7 +41,7 @@ test('un pago, anticipo o tres cuotas suman exactamente el total bruto, incluso 
   }
 });
 
-test('anticipo editable por porcentaje o pesos, fechas y saldo sin redondear dos veces', () => {
+test('advance payments allow percentage or peso edits, dates and balances without double rounding', () => {
   const advance = { ...base, payment_modality: 'DOWN_PAYMENT', advanceRate: '30,01' };
   assert.deepEqual(
     paymentRows(advance).map((p) => p.amount),
@@ -61,7 +61,7 @@ test('anticipo editable por porcentaje o pesos, fechas y saldo sin redondear dos
   assert.ok(paymentIssue(fixed));
 });
 
-test('cada cuota se puede ajustar, persiste al editar y no produce cambios espurios', () => {
+test('edited installments persist without spurious changes', () => {
   let draft = { ...base, payment_modality: 'INSTALLMENTS' };
   assert.deepEqual(
     paymentRows(draft).map((p) => p.amount),
@@ -93,7 +93,7 @@ test('cada cuota se puede ajustar, persiste al editar y no produce cambios espur
   );
 });
 
-test('solo se recuerda el mes anterior, incluso de diciembre a enero, sin arrastrar pagos únicos', () => {
+test('only the previous month carries forward across years and excludes one-time payments', () => {
   const last = {
     id: 'a',
     recurrence: 'MONTHLY',

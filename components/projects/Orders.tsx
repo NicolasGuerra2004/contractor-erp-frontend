@@ -4,7 +4,8 @@ import { documentError } from '../../api/files';
 import { refreshProjects } from '../../api/projects';
 import { useFormState } from '../../context/sessionDraft';
 import { projectFolio, type ProjectRecord } from '../../types/project.types';
-import { dueDate } from '../dashboard/format';
+import { dueDate, money } from '../dashboard/format';
+import { preventImplicitSubmit } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 import { useImperativeHandle, type Ref } from 'react';
 import { confirmDiscard, useFormGuard } from '../ui/useFormGuard';
@@ -18,10 +19,14 @@ function OrderGuard({ dirty, busy }: { dirty: boolean; busy: boolean }) {
 export function Orders({
   project,
   initialOpen,
+  onSaved,
+  onCancel,
   beforeLeave,
 }: {
   project: ProjectRecord;
   initialOpen: boolean;
+  onCancel?: () => void;
+  onSaved?: (number: string) => void;
   beforeLeave: Ref<() => boolean>;
 }) {
   const cache = useQueryClient();
@@ -41,6 +46,7 @@ export function Orders({
     },
     onSettled: () => refreshProjects(cache),
     onSuccess: () => {
+      onSaved?.(number.trim());
       setFile(undefined);
       setDate('');
       setNumber('');
@@ -58,6 +64,7 @@ export function Orders({
     )
       return false;
     setOpen(false);
+    onCancel?.();
     setNumber('');
     setDate('');
     setFile(undefined);
@@ -96,7 +103,7 @@ export function Orders({
               .map((i) => (
                 <p key={i.id}>
                   Cuota {i.installment_number} ·{' '}
-                  {i.sii_number ? 'Factura ' + i.sii_number : 'Borrador'}
+                  {i.sii_number ? 'Factura ' + i.sii_number : 'Borrador'} · {money(i.total_amount)}
                 </p>
               ))}
           </div>
@@ -109,12 +116,14 @@ export function Orders({
       ))}
       {open && (
         <form
+          onKeyDown={preventImplicitSubmit}
           onSubmit={(e) => {
+            e.stopPropagation();
             e.preventDefault();
             if (!error && number.trim() && file && !create.isPending) create.mutate();
           }}
         >
-          <OrderGuard dirty={dirty} busy={create.isPending} />
+          {!onSaved && <OrderGuard dirty={dirty} busy={create.isPending} />}
           <fieldset disabled={create.isPending} className="grid items-end gap-3 sm:grid-cols-2">
             <Field
               label="Número de orden"
@@ -155,7 +164,7 @@ export function Orders({
         </form>
       )}
       <p className="text-xs text-muted">
-        Para vincular una cuota, selecciona el número de orden en su factura.
+        Cada factura puede usar una OC del folio. Una OC puede respaldar varias facturas.
       </p>
     </section>
   );

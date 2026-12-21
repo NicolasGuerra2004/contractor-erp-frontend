@@ -27,7 +27,7 @@ export function FinanceDialog({
     queryFn: async ({ signal }) => (purchase ? getPurchase(id!, signal) : getInvoice(id!, signal)),
     enabled: !!id && kind !== 'attach',
     gcTime: 0,
-    // La confirmación debe conservar la versión de la apertura.
+    // Keep the version captured when the dialog opened.
     staleTime: Infinity,
     retry: false,
     networkMode: 'always',
@@ -132,7 +132,7 @@ export function FinanceDialog({
           onSuccess={() => finish('Factura eliminada.')}
         >
           Se eliminará definitivamente el borrador de la cuota {record.installment_number} por{' '}
-          {money(record.total_amount)}. Se liberará la cuota.
+          {money(record.total_amount)}.
         </ConfirmDialog>
       );
   }

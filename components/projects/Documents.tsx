@@ -131,7 +131,9 @@ export function DocumentPicker({
         )}
       </div>
       {path && file && (
-        <p className="notice">La carga reemplazará el documento actual de forma permanente.</p>
+        <p className="notice">
+          El documento actual pasará a la papelera de adjuntos. Un administrador podrá recuperarlo.
+        </p>
       )}
     </section>
   );

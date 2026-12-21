@@ -2,6 +2,8 @@
 
 import axios, { CanceledError, isAxiosError } from 'axios';
 
+import { clientVersion, requireUpdate } from './clientVersion.ts';
+
 export const TOKEN_KEY = 'erp_token';
 
 export const erpApi = axios.create({
@@ -9,7 +11,7 @@ export const erpApi = axios.create({
   timeout: 15000,
 });
 
-// Las mutaciones, descargas y el login no reciben la señal de TanStack Query.
+// Mutations, downloads and login do not receive a TanStack Query signal.
 let sessionRequests = new AbortController();
 
 export function cancelSessionRequests() {
@@ -18,6 +20,7 @@ export function cancelSessionRequests() {
 }
 
 erpApi.interceptors.request.use((config) => {
+  config.headers.set('X-ERP-Client-Version', clientVersion);
   config.signal ??= sessionRequests.signal;
   const token = localStorage.getItem(TOKEN_KEY);
   if (token && config.url !== '/auth/login') {
@@ -26,13 +29,24 @@ erpApi.interceptors.request.use((config) => {
   return config;
 });
 
-// El token puede cambiar antes de que esta pestaña reciba el evento storage.
-erpApi.interceptors.response.use((response) => {
-  const authorization = response.config.headers.Authorization;
-  if (authorization && authorization !== `Bearer ${localStorage.getItem(TOKEN_KEY)}`)
-    throw new CanceledError('La sesión cambió.');
-  return response;
-});
+// The token may change before the storage event reaches this tab.
+erpApi.interceptors.response.use(
+  (response) => {
+    const authorization = response.config.headers.Authorization;
+    if (authorization && authorization !== `Bearer ${localStorage.getItem(TOKEN_KEY)}`)
+      throw new CanceledError('La sesión cambió.');
+    return response;
+  },
+  (error: unknown) => {
+    if (
+      isAxiosError(error) &&
+      error.response?.status === 426 &&
+      error.response.data?.code === 'CLIENT_UPDATE_REQUIRED'
+    )
+      requireUpdate(error.response.data.minimum);
+    return Promise.reject(error);
+  },
+);
 
 function incorrectPassword(error: unknown) {
   return (
@@ -46,7 +60,7 @@ export function onSessionExpired(handleExpiry: (message: string) => void) {
   const id = erpApi.interceptors.response.use(undefined, (error: unknown) => {
     if (isAxiosError(error) && error.response?.status === 401 && !incorrectPassword(error)) {
       const token = localStorage.getItem(TOKEN_KEY);
-      // Una respuesta tardía de una sesión anterior no debe cerrar la actual.
+      // A late response from a previous session must not close the current one.
       if (token && error.config?.headers.Authorization === `Bearer ${token}`) {
         handleExpiry(getApiErrorMessage(error));
       }
@@ -78,6 +92,7 @@ export function getApiErrorMessage(error: unknown): string {
     }
     return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
   }
+  if (error.response.status === 426) return 'Actualiza Contractor ERP para continuar.';
   const url = error.config?.url ?? '';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
@@ -94,13 +109,15 @@ export function getApiErrorMessage(error: unknown): string {
         return 'La factura cambió y ya no se puede eliminar. Actualiza la ficha.';
       if (/Active invoice for installment/i.test(message))
         return 'Ya hay una factura activa para esa cuota del proyecto.';
-      return 'Ya existe ese número SII o una factura activa para la cuota seleccionada.';
+      return 'Ya existe ese número SII.';
     }
     if (url.startsWith('/clients')) return 'Ya existe un cliente con ese RUT.';
     if (url.startsWith('/projects'))
       return 'Ese número de folio ya existe. Revisa el tablero o ingresa otro número.';
   }
   if (error.response.status === 404) {
+    if (url.startsWith('/retired-documents'))
+      return 'No se encontró el archivo en el almacenamiento. El registro sigue sin cambios.';
     if (url.startsWith('/debts'))
       return 'Esta cuenta ya no existe. Cierra el diálogo y revisa el listado actualizado.';
     if (url.startsWith('/files/'))
@@ -121,6 +138,9 @@ export function getApiErrorMessage(error: unknown): string {
       return 'El servicio no está disponible. Inténtalo de nuevo más tarde.';
     case 400:
       switch (error.response.data?.code) {
+        case 'INVALID_ORDER':
+        case 'ORDER_REQUIRED':
+          return message;
         case 'NO_ISSUED_INVOICE':
           return 'Emite una factura con número SII antes de cerrar.';
         case 'UNPAID_INVOICE':
@@ -199,6 +219,8 @@ export function getApiErrorMessage(error: unknown): string {
       if (url.startsWith('/invoices'))
         return 'Revisa el número SII, la cuota, las fechas y los importes de la factura.';
       return 'El servidor rechazó los datos. Revisa los campos obligatorios y sus formatos.';
+    case 426:
+      return 'Actualiza Contractor ERP para continuar.';
     case 413:
       return 'El archivo supera el límite de 10 MiB.';
     case 401:

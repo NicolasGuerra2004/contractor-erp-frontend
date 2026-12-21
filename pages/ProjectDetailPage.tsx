@@ -1,5 +1,6 @@
+import { nextInstallment } from '../components/projects/budget';
 import { ProjectState } from '../components/projects/ProjectCard';
-import { ClosureAdjustmentDialog } from '../components/projects/ClosureAdjustmentDialog';
+import { useClosure } from '../components/projects/closure';
 import { Orders } from '../components/projects/Orders';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -13,7 +14,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import { useState, useRef } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { projectQuery } from '../api/projects';
 import { getProjectReport, type ProjectReport } from '../api/reports';
 import { formatRut } from '../components/clients/rut';
@@ -122,6 +123,7 @@ function Billing({
   const pending = project.invoices.filter((i) => !i.is_draft && i.status === 'PENDING').length;
   const issued = project.invoices.filter((i) => i.sii_number != null && i.status !== 'CANCELLED');
   const delta = p.gross - p.invoiced;
+  const withinTolerance = Math.abs(delta) <= 1000;
   const color = (ok: boolean, warning = false) =>
     ok ? 'text-primary' : warning ? 'text-warning' : 'text-error';
   return (
@@ -147,7 +149,7 @@ function Billing({
         />
         <Metric
           label={adjustment ? 'Saldo administrativo' : 'Presupuesto aún no cobrado'}
-          value={p.pending_payment}
+          value={adjustment ? 0 : Math.max(0, p.gross - p.paid)}
           highlight
           note={adjustment ? 'Incluye el ajuste aceptado' : 'Presupuesto menos cobros'}
         />
@@ -239,14 +241,14 @@ function Billing({
               ),
             )}
             {!!issued.length && (
-              <li className={color(!delta || !!adjustment, Math.abs(delta) <= 1000)}>
+              <li className={color(!delta || !!adjustment, withinTolerance)}>
                 {adjustment
                   ? '✓ Diferencia aceptada'
                   : !delta
                     ? '✓ Facturación igual al presupuesto'
                     : 'Diferencia entre presupuesto y facturación de ' +
                       money(delta) +
-                      (Math.abs(delta) <= 1000
+                      (withinTolerance
                         ? ' · Dentro de la tolerancia. Requiere confirmación al cerrar.'
                         : ' · Supera la tolerancia máxima de $1.000.')}
               </li>
@@ -255,6 +257,11 @@ function Billing({
           <div className="rounded bg-surface p-2 text-xs">
             Documentos complementarios · PDF del presupuesto{' '}
             {project.pdf_path ? 'registrado' : 'sin adjuntar'} · Orden de compra{' '}
+            {project.requires_order
+              ? 'obligatoria'
+              : project.requires_order == null
+                ? 'por revisar'
+                : 'opcional'}{' '}
             {project.orders?.length ? 'registrada' : 'sin registrar'} ·{' '}
             <button className="text-link" onClick={documents}>
               Ver documentos y comprobantes de compra
@@ -377,38 +384,38 @@ function Budget({ project }: { project: ProjectRecord }) {
 
 function ProjectPanel({ project }: { project: ProjectRecord }) {
   const { state } = useLocation();
-  const canClose =
-    project.status === 'COMPLETED' &&
-    (project.progress.can_close || project.progress.can_close_with_adjustment);
-  const [notice, setNotice] = useState<string>(
-    state?.requestClosure && !canClose
-      ? 'Antes de cerrar, completa el trabajo y revisa que todas las facturas emitidas estén pagadas y tengan su PDF.'
-      : (state?.notice ?? ''),
-  );
-  const [closing, setClosing] = useState(!!state?.requestClosure && canClose);
+  const navigate = useNavigate();
+  const requestClosure = useClosure();
+  const [notice, setNotice] = useState<string>(state?.notice ?? '');
   const [tab, setTab] = useFormState<Tab>(
     'finance-tab',
-    state?.addOrder
-      ? 'Documentación'
-      : state?.invoiceId || state?.installment || state?.billing
-        ? 'Facturación y cuotas'
-        : 'Resumen',
+    state?.section && tabs.some((t) => t.name === state.section)
+      ? state.section
+      : state?.addOrder
+        ? 'Documentación'
+        : state?.invoiceId || state?.installment || state?.billing
+          ? 'Facturación y cuotas'
+          : 'Resumen',
   );
   const attachment = state?.attachInvoice && project.invoices.find((i) => i.id === state.invoiceId);
   const [operation, setOperation] = useFormState<Operation | undefined>(
     'finance-action',
-    attachment
-      ? {
-          kind: 'attach',
-          id: attachment.id,
-          folder: 'invoices',
-          version: attachment.version,
-          path: attachment.pdf_path,
-          label: 'Factura N.º ' + attachment.sii_number,
-        }
-      : state?.invoiceId || state?.installment
-        ? { kind: 'invoice', id: state.invoiceId ?? undefined, installment: state.installment }
-        : undefined,
+    state?.purchaseId || state?.createPurchase
+      ? { kind: 'purchase', id: state.purchaseId }
+      : attachment
+        ? {
+            kind: 'attach',
+            id: attachment.id,
+            folder: 'invoices',
+            version: attachment.version,
+            path: attachment.pdf_path,
+            label: 'Factura N.º ' + attachment.sii_number,
+          }
+        : state?.invoiceId || state?.installment || state?.createInvoice
+          ? state?.pay
+            ? { kind: 'pay', id: state.invoiceId }
+            : { kind: 'invoice', id: state.invoiceId ?? undefined, installment: state.installment }
+          : undefined,
   );
   const report = useQuery({
     queryKey: ['reports', 'project', project.id],
@@ -430,7 +437,16 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
       <header className="space-y-3 border-b border-line bg-sidebar px-3 pt-3 sm:px-4">
         <div className="toolbar">
           <div className="flex flex-wrap items-center gap-2">
-            <Link className="text-link" to="/folios">
+            <Link
+              className="text-link"
+              to="/folios"
+              onClick={(e) => {
+                if (state?.fromBoard && !e.ctrlKey && !e.metaKey) {
+                  e.preventDefault();
+                  navigate(-1);
+                }
+              }}
+            >
               <ArrowLeft size={14} />
               Volver a folios
             </Link>
@@ -440,8 +456,6 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             <ProjectState
               detail
               project={project}
-              canClose={canClose && project.status !== 'PAID' && project.status !== 'CANCELLED'}
-              canCloseWithAdjustment={project.progress.can_close_with_adjustment}
               onChanged={() => setNotice('Estado actualizado.')}
             />
           </div>
@@ -486,18 +500,11 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             onClick={() =>
               open({
                 kind: 'invoice',
-                installment: project.payment_plan
-                  ?.map((_, index) => index + 1)
-                  .find(
-                    (n) =>
-                      !project.invoices.some(
-                        (i) => i.status !== 'CANCELLED' && i.installment_number === n,
-                      ),
-                  ),
+                installment: nextInstallment(project),
               })
             }
           >
-            Registrar factura
+            {project.invoices.length ? 'Agregar otra factura' : 'Registrar factura'}
           </button>
           <button className="btn btn-secondary" onClick={() => open({ kind: 'purchase' })}>
             Registrar compra
@@ -542,7 +549,7 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             report={report.data}
             open={open}
             documents={() => setTab('Documentación')}
-            onCloseRequest={() => setClosing(true)}
+            onCloseRequest={() => requestClosure({ id: project.id })}
           />
         )}
         {summary && <RelatedProjects project={project} />}
@@ -575,20 +582,6 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
           }}
         />
       )}
-      {closing && (
-        <ClosureAdjustmentDialog
-          key={[project.version, ...project.invoices.map((i) => i.id + i.version)].join(':')}
-          project={project}
-          onClose={() => {
-            setClosing(false);
-            setNotice('');
-          }}
-          onSuccess={() => {
-            setClosing(false);
-            setNotice('Estado actualizado.');
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -603,7 +596,7 @@ export function ProjectDetailPage() {
         <div className="page">
           <Link className="text-link" to="/folios">
             <ArrowLeft size={15} />
-            Volver al tablero
+            Volver a folios
           </Link>
           <QueryFeedback error={project.error} retry={project.refetch} />
         </div>

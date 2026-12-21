@@ -54,7 +54,7 @@ const paid = {
 };
 const debts = [water, paid, power];
 
-test('la fecha de Santiago incluye el día de vencimiento y respeta el estado pagado', () => {
+test('Santiago dates include the due day and respect paid status', () => {
   const here = santiagoToday(new Date('2026-12-15T02:59:00Z'));
   assert.equal(here, today);
   assert.equal(statusOf(water, here), 'Pendiente');
@@ -63,7 +63,7 @@ test('la fecha de Santiago incluye el día de vencimiento y respeta el estado pa
   assert.equal(statusOf(paid, here), 'Pagado');
 });
 
-test('resumen por período incluye pagos de otro mes y separa los pendientes anteriores', () => {
+test('period summaries include cross-month payments and separate prior outstanding debts', () => {
   const old = { ...water, period: '2026-11', amount: 8000 };
   const rows = [...debts, old, { ...water, period: '2027-01' }];
   assert.deepEqual(
@@ -86,7 +86,7 @@ test('resumen por período incluye pagos de otro mes y separa los pendientes ant
   assert.equal(summarize([], today).total, 0);
 });
 
-test('historial por tipo, proveedor y cuenta, con el último período primero', () => {
+test('history groups by type, provider and account with newest periods first', () => {
   const old = {
     ...water,
     provider: ' AGUAS   DEL VALLE ',
@@ -110,7 +110,7 @@ test('historial por tipo, proveedor y cuenta, con el último período primero', 
   assert.equal(history.find((g) => g.latest === power).entries.length, 2);
 });
 
-test('OTRO conserva todas las obligaciones aunque coincidan el servicio y el período', () => {
+test('OTRO preserves obligations with matching services and periods', () => {
   const older = { ...power, service_type: 'OTRO', provider: null };
   const newer = { ...older, id: 'otro', created_at: '2026-12-03T08:00:00Z' };
   const [group] = groupServices([older, newer]);
@@ -119,7 +119,7 @@ test('OTRO conserva todas las obligaciones aunque coincidan el servicio y el per
   assert.equal(totalOf(group.entries), 68000);
 });
 
-test('la referencia no copia fechas, monto, estado, observaciones ni archivo', () => {
+test('references omit dates, amounts, status, notes and attachments', () => {
   const draft = draftFor({ kind: 'copy', debt: paid });
   assert.deepEqual(draft, {
     recurrence: 'MONTHLY',
@@ -140,7 +140,7 @@ test('la referencia no copia fechas, monto, estado, observaciones ni archivo', (
   assert.ok(!('receipt_path' in input));
 });
 
-test('formulario exige servicio, período, vencimiento, monto positivo en CLP y fecha válida cuando se informa', () => {
+test('the form requires service, period, due date, positive CLP amount and valid optional dates', () => {
   const draft = { ...draftFor({ kind: 'new', period: month }), amount: '3500', due_date: today };
   assert.ok(debtError(draft));
   assert.equal(types.length, 8);
@@ -166,7 +166,7 @@ test('formulario exige servicio, período, vencimiento, monto positivo en CLP y 
     assert.ok(debtError({ ...draft, service_type: 'TAG', ...patch }));
 });
 
-test('la edición envía solo cambios y puede limpiar campos opcionales', () => {
+test('editing sends only changes and allows optional fields to be cleared', () => {
   const draft = draftFor({ kind: 'edit', debt: water });
   assert.deepEqual(debtPatch(water, debtInput(draft)), {});
   assert.deepEqual(
@@ -176,7 +176,7 @@ test('la edición envía solo cambios y puede limpiar campos opcionales', () => 
   assert.equal(debtInput(draft).account_number, '0007');
 });
 
-test('reversión sin paid_at y alta con fecha opcional de Santiago', () => {
+test('reversals omit paid_at and creation accepts an optional Santiago date', () => {
   assert.deepEqual(paymentFields(false, today), { is_paid: false });
   assert.deepEqual(paymentFields(true, ''), { is_paid: true, paid_at: null });
   assert.deepEqual(paymentFields(true, today), { is_paid: true, paid_at: today });
@@ -200,7 +200,7 @@ test('reversión sin paid_at y alta con fecha opcional de Santiago', () => {
   assert.equal(groups.length, 4);
 });
 
-test('filtros y ordenamiento operan sobre la selección completa sin cambiar el listado', () => {
+test('filters and sorts apply to the full selection without mutating the list', () => {
   const filter = (patch) => filterDebts(debts, { ...defaults, ...patch }, today);
   assert.deepEqual(filter({ status: 'Pendientes' }), [power, water]);
   assert.deepEqual(filter({ status: 'Vencidas' }), [power]);

@@ -1,11 +1,10 @@
 import { checkUpdate, inspectInstaller } from './isolation.mjs';
 import { manifest } from './manifest.mjs';
 import { crc32 } from 'node:zlib';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { loadEnv } from 'vite';
 
 const release = process.argv.includes('--signed');

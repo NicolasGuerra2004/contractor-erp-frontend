@@ -9,6 +9,7 @@ const queryClient = new QueryClient({
     queries: {
       retry: 1,
       refetchOnWindowFocus: false,
+      refetchOnReconnect: (query) => query.state.status === 'error',
     },
   },
 });

@@ -1,6 +1,7 @@
+import { santiagoToday, SANTIAGO_TIME_ZONE } from '../../utils/values.ts';
+
 const pesos = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' });
 const integers = new Intl.NumberFormat('es-CL');
-const santiago = 'America/Santiago';
 
 export const money = pesos.format;
 export const count = integers.format;
@@ -10,31 +11,24 @@ export function quantity(value: number, singular: string, plural = singular + 's
 }
 
 export function currentPeriod(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('es-CL', {
-    timeZone: santiago,
-    month: '2-digit',
-    year: 'numeric',
-  }).formatToParts(date);
-  const year = parts.find((part) => part.type === 'year')!.value;
-  const month = parts.find((part) => part.type === 'month')!.value;
-  return `${year}-${month}`;
+  return santiagoToday(date).slice(0, 7);
 }
 
 export const updateTime = new Intl.DateTimeFormat('es-CL', {
-  timeZone: santiago,
+  timeZone: SANTIAGO_TIME_ZONE,
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
 }).format;
 
 export const reportDate = new Intl.DateTimeFormat('es-CL', {
-  timeZone: santiago,
+  timeZone: SANTIAGO_TIME_ZONE,
   day: 'numeric',
   month: 'long',
   year: 'numeric',
 }).format;
 
-// Las fechas comerciales vienen sin hora. Conservar el día informado por NestJS.
+// Preserve the civil date returned by the API without timezone conversion.
 export function dueDate(date: string) {
   return date.slice(0, 10).split('-').reverse().join('-');
 }

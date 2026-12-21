@@ -41,7 +41,7 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
   const active = project.invoices.filter((i) => i.status !== 'CANCELLED');
   const numbers =
     project.payment_plan?.map((_, i) => i + 1) ??
-    active.map((i) => i.installment_number).sort((a, b) => a - b);
+    [...new Set(active.map((i) => i.installment_number))].sort((a, b) => a - b);
   return (
     <section className="space-y-2">
       <h2 className="section-title">Plan de pagos con IVA</h2>
@@ -59,18 +59,18 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
         {numbers.map((n) => {
           const plan = project.payment_plan?.[n - 1];
           const label = paymentLabel(project.payment_modality, n);
-          const invoice = active.find((i) => i.installment_number === n);
-          const billed =
-            invoice && invoice.sii_number != null && !invoice.is_draft ? invoice.total_amount : 0;
+          const rows = active.filter((i) => i.installment_number === n);
+          const issued = rows.filter((i) => i.sii_number != null);
+          const billed = issued.reduce((sum, i) => sum + i.total_amount, 0);
+          const paid = issued.reduce(
+            (sum, i) => sum + (i.status === 'PAID' ? i.total_amount : 0),
+            0,
+          );
           return (
             <article key={n} className="card space-y-2">
               <div className="toolbar">
                 <h3 className="font-semibold">{label}</h3>
-                {invoice ? (
-                  <InvoiceBadge invoice={invoice} />
-                ) : (
-                  <span className="text-xs text-muted">Sin factura</span>
-                )}
+                {!rows.length && <span className="text-xs text-muted">Sin factura</span>}
               </div>
               {plan && (
                 <div className="toolbar rounded bg-sidebar p-2">
@@ -81,66 +81,63 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
                 </div>
               )}
               <div className="toolbar">
-                <span>Facturado {invoice?.sii_number && '· SII N.º ' + invoice.sii_number}</span>
-                <strong className="font-mono">{money(billed)}</strong>
+                <span>Facturado {money(billed)}</span>
+                <span>Cobrado {money(paid)}</span>
               </div>
-              <div className="toolbar">
-                <span>Recibido</span>
-                <strong className="font-mono">
-                  {money(invoice?.status === 'PAID' ? billed : 0)}
-                </strong>
-              </div>
-              {invoice && (
-                <div className="toolbar text-xs text-muted">
-                  <span>
-                    {invoice.purchase_order_number
-                      ? 'Orden ' + invoice.purchase_order_number
-                      : 'Sin OC'}
-                  </span>
-                  <span
-                    className={
-                      'flex items-center gap-1 ' + (isOverdue(invoice) ? 'text-error' : '')
-                    }
-                  >
-                    <CalendarDays size={13} />
-                    {invoice.status === 'PAID' && invoice.paid_at
-                      ? 'Pago ' + dueDate(invoice.paid_at)
-                      : invoice.is_draft
-                        ? 'Borrador · ' + money(invoice.total_amount)
-                        : (isOverdue(invoice) ? 'Venció ' : 'Vence ') + dueDate(invoice.due_date)}
-                  </span>
-                </div>
+              {plan && !project.active_closure_adjustment && (
+                <p className="text-xs text-muted">
+                  Saldo de la cuota {money(Math.max(0, plan.amount - billed))}
+                </p>
               )}
-              {!project.active_closure_adjustment && invoice && !invoice.is_draft && plan && billed !== plan.amount && (
-                <p className="text-xs text-warning">El monto facturado difiere del previsto.</p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {invoice ? (
-                  <>
+              {rows.map((invoice) => (
+                <div key={invoice.id} className="border-t border-line pt-2 space-y-1">
+                  <div className="toolbar">
                     <button
-                      className="btn btn-secondary"
+                      className="text-link"
                       onClick={() => open({ kind: 'invoice', id: invoice.id })}
                     >
-                      {invoice.is_draft ? 'Editar borrador' : 'Ver factura'}
+                      {invoice.is_draft ? 'Editar borrador' : 'Factura N.º ' + invoice.sii_number}
                     </button>
+                    <InvoiceBadge invoice={invoice} />
+                    <strong className="font-mono">{money(invoice.total_amount)}</strong>
+                  </div>
+                  <div className="toolbar text-xs text-muted">
+                    {invoice.purchase_order_number
+                      ? 'OC ' + invoice.purchase_order_number
+                      : 'Sin OC'}
+                    {!invoice.is_draft && (
+                      <span
+                        className={
+                          'flex items-center gap-1 ' + (isOverdue(invoice) ? 'text-error' : '')
+                        }
+                      >
+                        <CalendarDays size={13} />
+                        {invoice.status === 'PAID' && invoice.paid_at
+                          ? 'Pago ' + dueDate(invoice.paid_at)
+                          : (isOverdue(invoice) ? 'Venció ' : 'Vence ') + dueDate(invoice.due_date)}
+                      </span>
+                    )}
                     {!invoice.is_draft && invoice.status === 'PENDING' && (
-                      <button className="btn" onClick={() => open({ kind: 'pay', id: invoice.id })}>
+                      <button
+                        className="text-link"
+                        onClick={() => open({ kind: 'pay', id: invoice.id })}
+                      >
                         Registrar pago
                       </button>
                     )}
-                  </>
-                ) : (
-                  project.status !== 'PAID' &&
-                  project.status !== 'CANCELLED' && (
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => open({ kind: 'invoice', installment: n })}
-                    >
-                      Facturar {label.toLowerCase()}
-                    </button>
-                  )
+                  </div>
+                </div>
+              ))}
+              {project.status !== 'PAID' &&
+                project.status !== 'CANCELLED' &&
+                !(project.payment_modality === 'DOWN_PAYMENT' && n === 3) && (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => open({ kind: 'invoice', installment: n })}
+                  >
+                    {rows.length ? 'Agregar otra factura' : 'Facturar ' + label.toLowerCase()}
+                  </button>
                 )}
-              </div>
             </article>
           );
         })}
@@ -288,7 +285,10 @@ export function InvoiceList({
                     {i.pdf_path ? (
                       <DownloadButton
                         name={
-                          'Folio-' + projectFolio(i.project) + '_Factura-' + (i.sii_number ?? 'Borrador')
+                          'Folio-' +
+                          projectFolio(i.project) +
+                          '_Factura-' +
+                          (i.sii_number ?? 'Borrador')
                         }
                         path={i.pdf_path}
                         folder="invoices"

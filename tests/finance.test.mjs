@@ -46,7 +46,7 @@ const invoice = {
   pdf_path: '/files/invoices/test.pdf',
 };
 
-test('solo se distribuye el neto y el IVA queda en el documento original', () => {
+test('only net amounts are allocated and IVA stays on the original document', () => {
   const draft = purchaseDraft(project, purchase);
   assert.equal(purchaseError(draft), undefined);
   assert.equal(distributed(draft), 100000);
@@ -58,7 +58,7 @@ test('solo se distribuye el neto y el IVA queda en el documento original', () =>
     { project_id: 'b', description: 'Uniones', net_amount: 40000 },
   ]);
 });
-test('edición de compra conserva asignaciones ajenas y omite la colección intacta', () => {
+test('purchase edits preserve unrelated allocations and omit unchanged collections', () => {
   const draft = purchaseDraft(project, purchase);
   const original = purchaseInput(draft);
   draft.notes = '  Nueva observación ';
@@ -68,7 +68,7 @@ test('edición de compra conserva asignaciones ajenas y omite la colección inta
   assert.equal(patch.allocations.length, 2);
   assert.deepEqual(patch.allocations[1], original.allocations[1]);
 });
-test('las asignaciones requieren proyecto, descripción, importe positivo y cuadratura', () => {
+test('allocations require project, description, positive amount and balanced totals', () => {
   const draft = purchaseDraft(project, purchase);
   for (const patch of [
     { project: null },
@@ -96,14 +96,14 @@ test('las asignaciones requieren proyecto, descripción, importe positivo y cuad
     assert.equal(purchaseInput(optional, true).supplier_rut, null);
   }
 });
-test('montos en pesos enteros con IVA editable y sin tasa fija', () => {
+test('integer peso amounts allow editable IVA without a fixed rate', () => {
   const values = { net_amount: '100', iva_amount: '0', total_amount: '100' };
   assert.equal(amountsError(values), undefined);
   assert.equal(amountsError({ ...values, iva_amount: '12', total_amount: '112' }), undefined);
   for (const iva_amount of ['', '-1', '0.00', '15', '2147483648'])
     assert.ok(amountsError({ ...values, iva_amount }));
 });
-test('fechas civiles en todos los formularios financieros', () => {
+test('all financial forms use civil dates', () => {
   for (const date of ['2024-02-29', '2000-02-29', '0001-01-01', '9999-12-31'])
     assert.ok(civilDate(date));
   for (const date of [
@@ -124,14 +124,14 @@ test('fechas civiles en todos los formularios financieros', () => {
   }
 });
 
-test('día comercial en Santiago y vencimiento solo al día siguiente', () => {
+test('the business day follows Santiago and overdue status starts the next day', () => {
   assert.equal(santiagoToday(new Date('2026-12-15T01:30:00Z')), '2026-12-14');
   assert.equal(isOverdue(invoice, '2026-12-14'), false);
   assert.equal(isOverdue(invoice, '2026-12-15'), true);
   for (const status of ['PAID', 'CANCELLED'])
     assert.equal(isOverdue({ ...invoice, status }, '2026-12-15'), false);
 });
-test('facturas sin SII mantienen su estado e importes y el servidor asigna el vencimiento omitido', () => {
+test('invoices without SII numbers retain amounts and status and let the server assign missing due dates', () => {
   const draft = invoiceDraft(project, { ...invoice, is_draft: true, sii_number: null });
   draft.due_date = '';
   const data = JSON.parse(JSON.stringify(invoiceInput(draft)));
@@ -142,7 +142,7 @@ test('facturas sin SII mantienen su estado e importes y el servidor asigna el ve
   for (const field of ['sii_number', 'due_date', 'pdf_path', 'paid_at', 'credit_note_date'])
     assert.equal(field in data, false);
 });
-test('límites de cuotas, fecha de vencimiento y SII previamente asignado', () => {
+test('installment limits, due date and previously assigned SII number', () => {
   const draft = invoiceDraft(project, invoice);
   assert.equal(invoiceError(draft, invoice), undefined);
   for (const patch of [
@@ -166,13 +166,13 @@ test('límites de cuotas, fecha de vencimiento y SII previamente asignado', () =
     undefined,
   );
 });
-test('borrado físico reservado a pendientes sin SII', () => {
+test('only pending invoices without SII numbers may be physically deleted', () => {
   assert.equal(canDelete(invoice), false);
   assert.equal(canDelete({ ...invoice, is_draft: true, sii_number: null }), true);
   for (const status of ['PAID', 'CANCELLED'])
     assert.equal(canDelete({ ...invoice, is_draft: true, sii_number: null, status }), false);
 });
-test('anulación exige número y fecha válida y admite motivo vacío', () => {
+test('cancellation requires a number and valid date but permits an empty reason', () => {
   const note = { number: '9', date: invoice.issue_date, reason: '' };
   assert.equal(creditError(note, invoice.issue_date), undefined);
   assert.deepEqual(creditInput(note), {
@@ -183,7 +183,7 @@ test('anulación exige número y fecha válida y admite motivo vacío', () => {
   for (const patch of [{ number: '' }, { number: '0' }, { date: '' }, { date: '2026-11-30' }])
     assert.ok(creditError({ ...note, ...patch }, invoice.issue_date));
 });
-test('editar una anulada conserva sus importes, proyecto y estado', () => {
+test('editing a cancelled invoice preserves its amounts, project and status', () => {
   const original = invoiceDraft(project, {
     ...invoice,
     status: 'CANCELLED',

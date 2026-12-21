@@ -94,6 +94,14 @@ const router = createBrowserRouter(
             Component: (await import('../pages/CollectionsPage')).CollectionsPage,
           })}
         />
+        <Route
+          path="alertas"
+          lazy={async () => ({ Component: (await import('../pages/AlertsPage')).AlertsPage })}
+        />
+        <Route
+          path="papelera"
+          lazy={async () => ({ Component: (await import('../pages/RecoveryPage')).RecoveryPage })}
+        />
         <Route path="servicios" element={<Navigate to="/gastos" replace />} />
         <Route
           path="gastos"

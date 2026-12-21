@@ -29,9 +29,11 @@ export function inspectImageArchive(archive, imageId) {
     assert.equal(digest(data), id);
     return JSON.parse(data);
   };
+  let manifestDigest;
   if (configId !== imageId) {
     const index = verified(imageId);
-    const target = index.manifests?.find((m) => m.platform?.architecture === 'amd64' && m.platform.os === 'linux');
+    const target = linuxManifest(index);
+    manifestDigest = target?.digest ?? imageId;
     const image = target ? verified(target.digest) : index;
     assert.equal(image.config.digest, configId);
     assert.deepEqual(image.layers.map((layer) => blob(layer.digest)), Layers);
@@ -49,6 +51,16 @@ export function inspectImageArchive(archive, imageId) {
     }
   }
   console.log('Capas de Docker inspeccionadas', Layers.length);
+  return manifestDigest;
+}
+
+export function linuxManifest(index) {
+  if (!index.manifests) return undefined;
+  const matches = index.manifests.filter((m) =>
+    m.platform?.architecture === 'amd64' && m.platform.os === 'linux');
+  assert.equal(matches.length, 1, 'Se requiere un único manifiesto Linux AMD64');
+  assert.match(matches[0].digest, /^sha256:[a-f0-9]{64}$/);
+  return matches[0];
 }
 
 export const assetsConfig = {
@@ -95,6 +107,7 @@ export function inspectInstaller(file, compiled) {
     assert.ok(app.equals(expected), 'El ejecutable empaquetado cambió');
   }
   assertPublicBytes(app);
+  return app;
 }
 
 export function checkUpdate(instructions) {

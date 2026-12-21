@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 import { collectPages, workbook } from '../utils/folioExcel.ts';
-test('xlsx de 205 folios con enlaces privados excluidos, filtros, números y textos seguros', async () => {
+test('exports 205 folios to XLSX with filters, numbers and safe text but no private links', async () => {
   const data = Array.from({ length: 205 }, (_, i) => ({
     id: String(i),
     sheet: i + 1,
@@ -27,6 +27,9 @@ test('xlsx de 205 folios con enlaces privados excluidos, filtros, números y tex
   );
   assert.match(sheet(1), /<autoFilter ref="A1:K206"/);
   assert.match(sheet(1), /state="frozen"/);
+  assert.match(strFromU8(files['xl/styles.xml']), /FF174F3A/);
+  assert.match(sheet(1), /<c s="2" t="n"><v>46357<\/v>/);
+  assert.match(sheet(1), /<c s="3" t="n"><v>119<\/v>/);
   assert.match(sheet(1), /<v>119<\/v>/);
   assert.match(sheet(1), /'=HYPERLINK/);
   assert.doesNotMatch(

@@ -26,7 +26,7 @@ const draft = {
   total_net: '1490000',
 };
 
-test('RUT con puntos, sin separadores y con verificador K', () => {
+test('RUT accepts dots, compact digits and the K check digit', () => {
   assert.equal(formatRut('123456785'), '12.345.678-5');
   assert.equal(formatRut('76000006k'), '76.000.006-K');
   assert.equal(validRut('76.000.006-k'), true);
@@ -35,7 +35,7 @@ test('RUT con puntos, sin separadores y con verificador K', () => {
     assert.equal(validRut(value), false);
 });
 
-test('folio manual positivo, cliente y título obligatorios', () => {
+test('manual folios require positive numbers, client and title', () => {
   assert.equal(validateGeneral(draft), undefined);
   for (const sheet of ['', '0', '-10', '3.5', '2147483648'])
     assert.ok(validateGeneral({ ...draft, sheet }));
@@ -44,7 +44,7 @@ test('folio manual positivo, cliente y título obligatorios', () => {
   assert.ok(validateGeneral({ ...draft, title: '   ' }));
 });
 
-test('cantidades decimales con punto o coma y redondeo de pesos', () => {
+test('decimal quantities accept dots or commas and round to pesos', () => {
   assert.equal(itemTotal(item), 394583);
   const fraction = { ...item, quantity: '0,29', unit_price: '50' };
   assert.equal(itemTotal(fraction), 15);
@@ -62,7 +62,7 @@ test('cantidades decimales con punto o coma y redondeo de pesos', () => {
     assert.equal(itemTotal({ ...item, unit_price }), null);
 });
 
-test('presupuesto exige partidas y cuadratura exacta', () => {
+test('budgets require items and exact totals', () => {
   assert.ok(validateBudget(draft));
   assert.ok(validateBudget({ ...draft, total_net: '' }));
   assert.ok(validateBudget({ ...draft, total_net: '13.8' }));
@@ -79,7 +79,7 @@ test('presupuesto exige partidas y cuadratura exacta', () => {
   assert.ok(validateBudget({ ...full, details: [{ ...item, description: '  ' }] }));
 });
 
-test('la edición omite el folio, las partidas equivalentes y los campos sin cambios', () => {
+test('edits omit the folio, equivalent items and unchanged fields', () => {
   const original = { ...draft, details: [item], work_place: 'Centro' };
   const edited = {
     ...original,
@@ -94,7 +94,7 @@ test('la edición omite el folio, las partidas equivalentes y los campos sin cam
   assert.deepEqual(projectChanges(original, projectInput(original)), {});
 });
 
-test('solo un cambio efectivo reemplaza la colección completa de partidas', () => {
+test('only actual changes replace the complete item collection', () => {
   const original = { ...draft, details: [item, { ...item, item_number: 2 }] };
   const edited = { ...original, details: [{ ...item, quantity: '2' }, original.details[1]] };
   const changes = projectChanges(original, projectInput(edited));

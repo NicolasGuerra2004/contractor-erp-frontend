@@ -1,10 +1,12 @@
+import { useClosure } from '../components/projects/closure';
 import { PdfImport } from '../components/projects/PdfImport';
 import { extractBudget } from '../utils/extract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Building2, CreditCard, FilePlus2, Files, ReceiptText, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { hasPendingEntry, preventImplicitSubmit } from '../components/ui/entryForm';
+import { useRef, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { VersionReview } from '../components/finance/VersionReview';
 import { serverSummary } from '../components/finance/review';
@@ -60,6 +62,8 @@ function ProjectEditor({
 }) {
   const cache = useQueryClient();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const requestClosure = useClosure();
   const [existing, setExisting] = useFormState('original-project', opened);
   const [review, setReview] = useFormState<'blocked' | 'reviewed' | undefined>(
     'project-review',
@@ -70,6 +74,7 @@ function ProjectEditor({
     return parent ? additionalProjectDraft(parent) : initialDraft(existing);
   });
   const [draft, setDraft] = useFormState('project', initial);
+  const formRef = useRef<HTMLFormElement>(null);
   const [active, setActive] = useFormState('tab', 0);
   const [addingClient, setAddingClient] = useFormState('adding-client', false);
   const [clientDirty, setClientDirty] = useFormState('client-dirty', false);
@@ -80,12 +85,15 @@ function ProjectEditor({
     'project-start',
     opened ? 'manual' : null,
   );
+  const blocked =
+    review === 'blocked' || (!!opened && !!existing && !saved && opened.version > existing.version);
   const [addOrder, setAddOrder] = useFormState('add-order', false);
   const locked = !!existing?.invoices.some((invoice) => invoice.status !== 'CANCELLED');
   // Legacy projects may have only a lump sum. Require itemization on budget edits.
   const legacyUnchanged =
     !!existing &&
     JSON.stringify(initial.details) === JSON.stringify(draft.details) &&
+    initial.percent === draft.percent &&
     initial.total_net === draft.total_net &&
     initial.general_expenses === draft.general_expenses &&
     initial.utilities === draft.utilities &&
@@ -124,10 +132,13 @@ function ProjectEditor({
     },
     onSuccess: (project) => {
       refreshProjects(cache);
+      if (existing && existing.status !== 'COMPLETED' && project.status === 'COMPLETED')
+        requestClosure({ id: project.id, offer: true });
       leave();
       navigate(`/folios/detalle/${project.id}`, {
         replace: true,
         state: {
+          fromBoard: state?.fromBoard,
           addOrder,
           notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.',
         },
@@ -158,6 +169,7 @@ function ProjectEditor({
     setDraft((old) => {
       const next = { ...old, ...patch };
       if (patch.client && patch.client.id !== old.client?.id) {
+        if (!existing) next.requires_order = patch.client.requires_order ?? false;
         next.assignee = '';
         next.assignee_email = '';
       }
@@ -186,7 +198,7 @@ function ProjectEditor({
     });
   }
   function switchTab(index: number) {
-    if (saved || save.isPending) return;
+    if (saved || save.isPending || hasPendingEntry(formRef.current)) return;
     if (index > active) {
       const general = validateGeneral(draft);
       if (general) {
@@ -213,12 +225,13 @@ function ProjectEditor({
     save.reset();
   }
   function close() {
+    if (!save.isPending && !saved && state?.fromBoard) return navigate(-1);
     if (!save.isPending)
       navigate(saved ? `/folios/detalle/${saved.id}` : '/folios', { replace: true });
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || hasPendingEntry(event.currentTarget)) return;
     if (
       Array.from(event.currentTarget.elements).some(
         (el) => el instanceof HTMLInputElement && el.validity.badInput,
@@ -229,7 +242,7 @@ function ProjectEditor({
       switchTab(active + 1);
       return;
     }
-    if ((saved && !file) || review === 'blocked') return;
+    if ((saved && !file) || blocked) return;
     if (!saved && (validateGeneral(draft) || budgetIssue || planIssue)) {
       setActive(validateGeneral(draft) ? 0 : budgetIssue ? 1 : 2);
       return setError(validateGeneral(draft) || budgetIssue || planIssue || '');
@@ -322,7 +335,13 @@ function ProjectEditor({
         onDismiss={close}
         className="dialog-panel max-w-[1040px] overflow-hidden md:w-[calc(100%-3rem)]"
       >
-        <form className="flex max-h-[93dvh] flex-col md:max-h-[94dvh]" onSubmit={submit} noValidate>
+        <form
+          className="flex max-h-[93dvh] flex-col md:max-h-[94dvh]"
+          ref={formRef}
+          onSubmit={submit}
+          onKeyDown={preventImplicitSubmit}
+          noValidate
+        >
           <header className="form-bar shrink-0 border-b bg-soft">
             <h1 className="section-title">
               <span className="rounded bg-primary p-1 text-card">
@@ -369,7 +388,7 @@ function ProjectEditor({
           </div>
           <ReviewLayout section={active} file={file} failed={start === 'failed'}>
             <fieldset
-              disabled={save.isPending || review === 'blocked'}
+              disabled={save.isPending || blocked}
               className="min-h-60 min-w-0 space-y-4 p-4"
             >
               {active === 0 && start === 'pdf' && (
@@ -383,7 +402,6 @@ function ProjectEditor({
               )}
               {active === 0 && (
                 <ProjectGeneral
-                  key={draft.client?.id}
                   draft={draft}
                   change={change}
                   editing={!!existing}
@@ -421,19 +439,35 @@ function ProjectEditor({
                   )}
                   {!saved && (!existing || draft.status === 'COMPLETED') && (
                     <label className="block font-medium">
-                      ¿Existe una orden de compra?
+                      ¿Quieres registrar una orden de compra ahora?
+                      {!!existing?.orders.length && (
+                        <span className="block text-xs text-muted">
+                          OC registradas en este folio:{' '}
+                          {existing.orders.map((o) => o.number).join(', ')}
+                        </span>
+                      )}
                       <select
                         className="field mt-1"
                         value={addOrder ? 'yes' : 'no'}
                         onChange={(e) => setAddOrder(e.target.value === 'yes')}
                       >
-                        <option value="no">No o ya está registrada</option>
-                        <option value="yes">Sí, adjuntar al guardar el folio</option>
+                        <option value="no">
+                          {existing?.orders.length
+                            ? 'No agregar otra OC'
+                            : 'No, continuar sin registrar una OC'}
+                        </option>
+                        <option value="yes">
+                          Sí, registrar con PDF después de guardar el folio
+                        </option>
                       </select>
                     </label>
                   )}
                   {draft.status === 'COMPLETED' && !existing?.progress.issued && (
-                    <p className="notice">Se recordará emitir la factura hasta que la registres.</p>
+                    <p className="notice">
+                      {draft.requires_order && !existing?.orders.length
+                        ? 'Para facturar con número SII, registra y selecciona la OC.'
+                        : 'El trabajo está terminado y la facturación queda pendiente.'}
+                    </p>
                   )}
                   <div className="grid gap-4 lg:grid-cols-2">
                     <DocumentPicker
@@ -452,7 +486,7 @@ function ProjectEditor({
               )}
             </fieldset>
           </ReviewLayout>
-          {review === 'blocked' && (
+          {blocked && (
             <VersionReview
               reload={async () => {
                 const current = await getProject((saved ?? existing)!.id);
@@ -518,7 +552,7 @@ function ProjectEditor({
                 className="btn"
                 disabled={
                   save.isPending ||
-                  (active === 3 && review === 'blocked') ||
+                  (active === 3 && blocked) ||
                   (!!saved && !file) ||
                   (!!file && active === 3 && !!documentError(file))
                 }
@@ -558,7 +592,7 @@ export function CreateProjectPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const parentId = params.get('parent') ?? '';
-  // La edición necesita una lectura nueva antes de tomar la copia inicial del presupuesto.
+  // Load the current budget before taking the editable snapshot.
   const project = useQuery({
     ...projectQuery(id ?? ''),
     queryKey: ['editor', id ?? ''],

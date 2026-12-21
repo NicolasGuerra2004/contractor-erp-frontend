@@ -40,17 +40,40 @@ export async function collectPages(
 }
 
 // Inline strings only. Never interpret user content as an Excel expression.
-function cell(value: string | number) {
+function cell(value: string | number, style = 0) {
+  const attr = style ? ' s="' + style + '"' : '';
   if (typeof value === 'number' && Number.isSafeInteger(value))
-    return '<c t="n"><v>' + value + '</v></c>';
+    return '<c' + attr + ' t="n"><v>' + value + '</v></c>';
   const clean = String(value)
     .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/^\s*[=+@-]/, (m) => "'" + m)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
-  return '<c t="inlineStr"><is><t xml:space="preserve">' + clean + '</t></is></c>';
+  return '<c' + attr + ' t="inlineStr"><is><t xml:space="preserve">' + clean + '</t></is></c>';
 }
+function styles() {
+  const fills = ['174F3A', 'FFF2D3', 'DEEFE8', 'CAEAD6', 'FDE7E5'];
+  const formats = [
+    [0, 0, 0],
+    [1, 2, 0],
+    [0, 0, 164],
+    [0, 0, 165],
+    ...[3, 4, 5, 6].map((fill) => [0, fill, 0]),
+  ];
+  return `<styleSheet xmlns="${main}">
+    <numFmts count="2"><numFmt numFmtId="164" formatCode="dd-mm-yyyy"/><numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0;[Red]-&quot;$&quot;#,##0"/></numFmts>
+    <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
+    <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+      ${fills.map((color) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}
+    </fills>
+    <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+    <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+    <cellXfs count="8">${formats.map(([font, fill, format]) => `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1" applyFont="1"/>`).join('')}</cellXfs>
+    <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+  </styleSheet>`;
+}
+
 export function workbook(rows: TableProject[], origin: string) {
   const files: Record<string, Uint8Array> = {};
   const put = (path: string, xml: string) => {
@@ -66,7 +89,9 @@ export function workbook(rows: TableProject[], origin: string) {
       ns +
       'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' +
       mime +
-      'sheet.main+xml"/>' +
+      'sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="' +
+      mime +
+      'styles+xml"/>' +
       each(
         (n) =>
           '<Override PartName="/xl/worksheets/sheet' +
@@ -96,18 +121,23 @@ export function workbook(rows: TableProject[], origin: string) {
   put(
     'xl/_rels/workbook.xml.rels',
     relationships(
-      each(
-        (n) =>
-          '<Relationship Id="r' +
-          n +
-          '" Type="' +
-          rel +
-          '/worksheet" Target="worksheets/sheet' +
-          n +
-          '.xml"/>',
-      ),
+      '<Relationship Id="styles" Type="' +
+        rel +
+        '/styles" Target="styles.xml"/>' +
+        each(
+          (n) =>
+            '<Relationship Id="r' +
+            n +
+            '" Type="' +
+            rel +
+            '/worksheet" Target="worksheets/sheet' +
+            n +
+            '.xml"/>',
+        ),
     ),
   );
+  put('xl/styles.xml', styles());
+  // Keep the API order, including exact search matches, on every sheet.
   const site = new URL(origin);
   const base = site.protocol === 'https:' && site.hostname !== 'tauri.localhost' ? site.origin : '';
   names.forEach((_, index) => {
@@ -115,7 +145,19 @@ export function workbook(rows: TableProject[], origin: string) {
     const links: string[] = [],
       targets: string[] = [];
     const row = (n: number, values: (string | number)[]) =>
-      '<row r="' + n + '">' + values.map(cell).join('') + '</row>';
+      '<row r="' +
+      n +
+      '">' +
+      values
+        .map((value, column) => {
+          if (n === 1) return cell(value, 1);
+          if (column === 1)
+            return cell(Date.parse(String(value).slice(0, 10)) / 86400000 + 25569, 2);
+          if (column === 8) return cell(value, 3 + states.indexOf(group[n - 2].status));
+          return cell(value, column >= 4 && column <= 7 ? 3 : 0);
+        })
+        .join('') +
+      '</row>';
     const body = group
       .map((p, i) => {
         if (!p.billing) throw Error('missing billing');
@@ -152,7 +194,7 @@ export function workbook(rows: TableProject[], origin: string) {
       .join('');
     const file = 'sheet' + (index + 1) + '.xml';
     if (links.length) put('xl/worksheets/_rels/' + file + '.rels', relationships(targets.join('')));
-    const widths = [15, 20, 32, 48, 17, 17, 17, 17, 24, 27, 22]
+    const widths = [16, 21, 35, 55, 20, 20, 20, 20, 27, 42, 24]
       .map(
         (w, i) =>
           '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>',

@@ -47,8 +47,8 @@ export async function getProjectReport(id: string, signal: AbortSignal) {
   return data;
 }
 
-// Las claves definen tanto el tipo como los campos obligatorios del reporte.
-// Un importe ausente no equivale a un importe de cero pesos.
+// Keys determine the report type and required fields.
+// Missing amounts are distinct from zero.
 const fields = {
   budgets: [
     'registered_count',

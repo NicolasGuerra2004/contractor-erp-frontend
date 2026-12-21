@@ -2,15 +2,16 @@ import { notificationQuery } from '../../api/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Building2, CalendarDays, MapPin, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useClosure } from './closure';
+import { Link } from 'react-router-dom';
 import { deleteProject, refreshProjects, updateProject } from '../../api/projects';
 import {
   paymentModes,
   projectStatuses,
-  type ProjectRecord,
   type Project,
   type ProjectStatus,
   projectFolio,
+  projectBalances,
 } from '../../types/project.types';
 import { money, dueDate } from '../dashboard/format';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -23,19 +24,9 @@ const tones = {
 };
 
 export function ProjectProgress({ project }: { project: Project }) {
-  const cache = useQueryClient();
   const notices = useQuery({ ...notificationQuery, enabled: false });
-  const cached = cache
-    .getQueryCache()
-    .find<ProjectRecord>({ queryKey: ['projects', 'detail', project.id] });
-  const detail = cached?.state;
-  const p =
-    detail?.data?.version === project.version &&
-    !detail.isInvalidated &&
-    detail.status === 'success' &&
-    !cached?.isStaleByTime(30000)
-      ? detail.data.progress
-      : undefined;
+  const p = project.billing;
+  const balances = projectBalances(project);
   const alerts = notices.error ? [] : (notices.data?.filter((a) => a.id === project.id) ?? []);
   const late = alerts.some((a) => a.kind === 'overdue');
   const note = late
@@ -44,17 +35,18 @@ export function ProjectProgress({ project }: { project: Project }) {
       ? 'Vence hoy'
       : alerts.some((a) => a.kind === 'soon')
         ? 'Próximo vencimiento'
-        : alerts.some((a) => a.kind === 'unbilled')
-          ? 'Sin factura'
-          : alerts.some((a) => a.kind === 'settled')
-            ? 'Revisar cierre'
-            : '';
+        : alerts.some((a) => a.kind === 'missing_order')
+          ? 'Solicitar OC'
+          : alerts.some((a) => a.kind === 'unbilled')
+            ? 'Sin factura'
+            : alerts.some((a) => a.kind === 'settled')
+              ? 'Revisar cierre'
+              : '';
   return (
     <div className="text-caption text-muted">
-      {p && (
+      {balances && (
         <p>
-          Por facturar {money(detail?.data?.active_closure_adjustment ? 0 : p.pending_invoice)} ·
-          Por cobrar {money(p.invoiced - p.paid)} con IVA
+          Por facturar {money(balances.toInvoice)} · Por cobrar {money(balances.toCollect)} con IVA
         </p>
       )}
       {!!p?.missing && <p className="text-warning">PDF pendientes · {p.missing}</p>}
@@ -67,26 +59,20 @@ export function ProjectState({
   project,
   detail = false,
   completeOnly = false,
-  canClose,
-  canCloseWithAdjustment = false,
   onChanged,
 }: {
   project: Project;
   detail?: boolean;
   completeOnly?: boolean;
-  canClose?: boolean;
-  canCloseWithAdjustment?: boolean;
   onChanged?: () => void;
 }) {
-  const navigate = useNavigate();
-  const [addOrder, setOrder] = useState(false);
+  const requestClosure = useClosure();
   const cache = useQueryClient();
   const [action, setAction] = useState<{ next: ProjectStatus | 'delete'; original: Project }>();
   const next = action?.next;
   const setNext = (next: ProjectStatus | 'delete') => setAction({ next, original: project });
   const deleting = next === 'delete';
   const close = () => {
-    setOrder(false);
     setAction(undefined);
   };
 
@@ -104,16 +90,14 @@ export function ProjectState({
           onChange={(e) => {
             const status = e.target.value as ProjectStatus;
             if (status === 'PAID') {
-              navigate('/folios/detalle/' + project.id, {
-                state: { requestClosure: true },
-              });
+              requestClosure({ id: project.id });
               return;
             }
             setNext(status);
           }}
         >
           {Object.entries(projectStatuses).map(([key, label]) => (
-            <option key={key} value={key} disabled={key === 'PAID'}>
+            <option key={key} value={key}>
               {label}
             </option>
           ))}
@@ -140,28 +124,20 @@ export function ProjectState({
           </div>
         </details>
       )}
-      {canClose && !detail && (
-        <button
-          className="btn"
-          onClick={() =>
-            navigate('/folios/detalle/' + project.id, {
-              state: { requestClosure: true },
-            })
-          }
-        >
-          {canCloseWithAdjustment ? 'Cerrar con ajuste' : 'Cerrar como pagado'}
-        </button>
-      )}
       {action && next && (
         <ConfirmDialog
           title={deleting ? 'Eliminar folio' : 'Cambiar estado'}
           danger={deleting}
           confirm={deleting ? 'Eliminar folio' : 'Confirmar cambio'}
-          action={() =>
-            next === 'delete'
-              ? deleteProject(action.original)
-              : updateProject(action.original, { status: next })
-          }
+          action={async () => {
+            if (next === 'delete') return deleteProject(action.original);
+            const record = await updateProject(action.original, { status: next });
+            if (
+              next === 'COMPLETED' &&
+              (record.progress?.can_close || record.progress?.can_close_with_adjustment)
+            )
+              requestClosure({ id: record.id, record, offer: true });
+          }}
           onClose={close}
           reload={() => {
             close();
@@ -169,8 +145,6 @@ export function ProjectState({
           }}
           onSuccess={() => {
             onChanged?.();
-            if (next === 'COMPLETED' && addOrder)
-              navigate('/folios/detalle/' + project.id, { state: { addOrder: true } });
             close();
             refreshProjects(cache);
           }}
@@ -184,31 +158,10 @@ export function ProjectState({
             <>
               ¿Cambiar de <strong>{projectStatuses[action.original.status]}</strong> a{' '}
               <strong>{projectStatuses[next]}</strong>?
-              {next === 'COMPLETED' && (
-                <>
-                  <p className="notice">
-                    Si aún no hay una factura emitida, aparecerá un recordatorio.
-                  </p>
-                  <label className="block mt-2">
-                    <input
-                      type="checkbox"
-                      checked={addOrder}
-                      onChange={(e) => setOrder(e.target.checked)}
-                    />{' '}
-                    ¿Hay una orden de compra para adjuntar?
-                  </label>
-                </>
-              )}
               {next === 'CANCELLED' && (
                 <p className="notice">
                   No realizado indica que el trabajo no se ejecutó. Para un cobro completo
                   selecciona Cancelado (pagado).
-                </p>
-              )}
-              {next === 'PAID' && (
-                <p className="notice">
-                  Confirma que el trabajo está terminado. Las facturas deben estar pagadas y
-                  coincidir con el presupuesto con IVA. El servidor comprobará los PDF al cerrar.
                 </p>
               )}
             </>
@@ -231,7 +184,11 @@ export function ProjectCard({ project }: { project: Project }) {
       </div>
       <div className="space-y-1">
         <h3 className="text-body font-semibold">
-          <Link className="hover:underline" to={`/folios/detalle/${project.id}`}>
+          <Link
+            className="hover:underline"
+            state={{ fromBoard: true }}
+            to={`/folios/detalle/${project.id}`}
+          >
             {project.title}
           </Link>
         </h3>
@@ -267,7 +224,11 @@ export function ProjectCard({ project }: { project: Project }) {
             Editar
           </Link>
         </div>
-        <Link className="text-link min-h-8" to={`/folios/detalle/${project.id}`}>
+        <Link
+          className="text-link min-h-8"
+          state={{ fromBoard: true }}
+          to={`/folios/detalle/${project.id}`}
+        >
           Ver ficha <ArrowRight size={14} />
         </Link>
       </div>

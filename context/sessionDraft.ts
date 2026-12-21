@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from './auth-context';
 
-// Tras un 401 o una renovación en otra pestaña, solo la misma cuenta recupera el borrador en memoria.
+// Only the same account may recover an in-memory draft after a 401 or cross-tab refresh.
 const mounted = new Map<string, unknown>();
 let recovery: { owner: string; values: Map<string, unknown> } | undefined;
 
