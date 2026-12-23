@@ -71,7 +71,7 @@ function Review({
     if (skip) close();
   }, [skip, close]);
   if (skip || (request.offer && query.isPending)) return null;
-  if (!query.data || query.error || query.isFetching)
+  if (!query.data)
     return (
       <Dialog label="Revisar cierre" className="dialog-panel max-w-md p-4" onDismiss={close}>
         <QueryFeedback error={query.error} retry={query.refetch} />
@@ -84,6 +84,8 @@ function Review({
   return (
     <ClosureAdjustmentDialog
       project={project}
+      refreshing={query.isFetching}
+      refreshError={query.error}
       onClose={close}
       onSuccess={success}
       onReview={() => void query.refetch()}

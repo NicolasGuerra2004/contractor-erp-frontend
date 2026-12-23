@@ -33,8 +33,14 @@ export async function getInvoice(id: string, signal?: AbortSignal) {
   return data;
 }
 
-export async function createInvoice(input: InvoiceInput) {
-  return (await erpApi.post<InvoiceRecord>('/invoices', input)).data;
+export async function createInvoice(input: InvoiceInput, key?: string) {
+  return (
+    await erpApi.post<InvoiceRecord>(
+      '/invoices',
+      input,
+      key ? { headers: { 'Idempotency-Key': key } } : undefined,
+    )
+  ).data;
 }
 
 export async function updateInvoice({ id, version }: Versioned, input: Partial<InvoiceInput>) {

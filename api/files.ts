@@ -45,12 +45,16 @@ export async function uploadDocument(
   const { data } = await erpApi.post<UploadedDocument>(`/files/${folder}/${id}`, form, { params });
   if (data?.id !== id || !data.url || data.entity !== entities[folder])
     throw new Error('Carga no confirmada');
-  if (folder !== 'debts' && data.version !== version + 1)
+  if (
+    folder !== 'debts' &&
+    data.version !== version + 1 &&
+    !(file.type === 'application/pdf' && data.version === version)
+  )
     throw new Error('Versión de carga no confirmada');
   return data;
 }
 
-export type DocumentFolder = FileFolder | 'orders';
+export type DocumentFolder = FileFolder | 'orders' | 'supports';
 export async function readDocument(path: string, folder: DocumentFolder = 'projects') {
   const name = path.split('/').at(-1);
   if (!name || name === '.' || name === '..') throw new Error('Documento inválido');

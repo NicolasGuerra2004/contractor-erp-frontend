@@ -209,6 +209,7 @@ export function invoiceDraft(project: ProjectRef | null, invoice?: InvoiceRecord
 }
 export type InvoiceDraft = ReturnType<typeof invoiceDraft>;
 export function invoiceError(draft: InvoiceDraft, existing?: InvoiceRecord) {
+  if (!existing && !draft.sii_number.trim()) return 'Ingresa el número SII de la factura.';
   if (draft.purchase_order_number.trim().length > 50)
     return 'La orden de compra admite hasta 50 caracteres.';
   if (draft.sii_number && !positive(draft.sii_number))

@@ -90,6 +90,12 @@ export interface Project extends Omit<ProjectInput, 'client_id' | 'details'> {
 }
 
 export interface ProjectRecord extends Project {
+  commercial?: {
+    original_total: number;
+    final_total: number;
+    discount: number;
+    action: 'REVIEW' | 'COLLECT_LATER' | 'DISCOUNT' | null;
+  };
   billing_revision?: string;
   details: BudgetItem[];
   invoices: Invoice[];

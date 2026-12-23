@@ -1,9 +1,11 @@
+import { useCreation } from '../projects/useCreation';
+import { OperationReview, ReviewResult } from '../projects/OperationReview';
 import { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Orders } from '../projects/Orders';
 import { Dialog } from '../ui/Dialog';
 import type { ExcessCalculation } from '../../types/finance.types';
-import { paymentLabel, withVat } from '../projects/budget';
+import { paymentLabel } from '../projects/budget';
 import { extractInvoice } from '../../utils/extract';
 import { projectFolio } from '../../types/project.types';
 import { compareInvoiceProject } from './project-selection';
@@ -107,6 +109,8 @@ function InvoiceForm({
         rut: string;
         customer: string;
         warnings: string[];
+        sources: string[];
+        hes: string;
         sheet: string;
         net_amount: string;
         iva_amount: string;
@@ -119,6 +123,7 @@ function InvoiceForm({
     'invoice-source',
     original ? 'fixed' : 'plan',
   );
+  const creation = useCreation('invoice');
   const projectId = entered.project?.id;
   const selected = useQuery({
     ...projectQuery(projectId ?? ''),
@@ -130,7 +135,7 @@ function InvoiceForm({
     plan?.[entered.installment_number - 1] ??
     (selected.data?.payment_modality === 'SINGLE_PAYMENT' && entered.installment_number === 1
       ? {
-          amount: withVat(selected.data.total_net),
+          amount: selected.data.progress.gross,
           expected_date: null,
         }
       : undefined);
@@ -140,7 +145,7 @@ function InvoiceForm({
           selected.data.invoices,
           entered.installment_number,
           planned.amount,
-          withVat(selected.data.total_net),
+          selected.data.progress.gross,
           original?.id,
         )
       : 0;
@@ -173,6 +178,7 @@ function InvoiceForm({
   const options = single ? [1] : mode === 'DOWN_PAYMENT' && !historicalThird ? [1, 2] : [1, 2, 3];
   const paymentChanged = !original && draft.status === 'PAID';
   function change(patch: Partial<InvoiceDraft>) {
+    creation.clear();
     if (patch.project) {
       setConfirmed('');
       if (patch.project.id !== projectId && !imported) patch.purchase_order_number = '';
@@ -183,8 +189,24 @@ function InvoiceForm({
   }
   const input = invoiceInput(draft);
   const patch = changedFields(invoiceInput(initial), input);
+  const comparison = {
+    folio: draft.project ? projectFolio(draft.project) : imported?.sheet || undefined,
+    sii_number: input.sii_number ?? undefined,
+    rut: selected.data?.client.rut,
+    invoice_net: input.net_amount,
+    invoice_total: input.total_amount,
+    purchase_order_number: input.purchase_order_number || undefined,
+  };
   async function save(excess_confirmation?: ExcessCalculation) {
-    if (!original) return createInvoice({ ...input, excess_confirmation });
+    if (!original) {
+      const payload = { ...input, excess_confirmation };
+      return creation.run(
+        payload,
+        input.sii_number ? comparison : {},
+        (key) => createInvoice(payload, key),
+        getInvoice,
+      );
+    }
     return Object.keys(patch).length
       ? updateInvoice(original, { ...patch, excess_confirmation })
       : original;
@@ -222,8 +244,16 @@ function InvoiceForm({
         original
           ? undefined
           : (page) => {
-              const { customer, rut, sheet, warnings, ...fields } = extractInvoice(page);
-              if (!fields.sii_number && !fields.total_amount) throw Error();
+              const { customer, rut, sheet, warnings, issues, sources, hes, ...fields } =
+                extractInvoice(page);
+              if (
+                !Object.values(fields).some(Boolean) &&
+                !rut &&
+                !customer &&
+                !sheet &&
+                !warnings.length
+              )
+                throw Error();
               if (
                 draft.sii_number &&
                 fields.sii_number !== draft.sii_number &&
@@ -234,7 +264,9 @@ function InvoiceForm({
               setAmountSource('fixed');
               setImported({
                 customer,
-                warnings,
+                warnings: [...warnings, ...issues],
+                sources,
+                hes,
                 rut,
                 sheet,
                 net_amount: fields.net_amount,
@@ -249,7 +281,13 @@ function InvoiceForm({
             }
       }
       title={original ? 'Editar factura' : 'Registrar factura'}
-      submitLabel={original ? 'Guardar cambios' : 'Guardar factura'}
+      submitLabel={
+        original
+          ? 'Guardar cambios'
+          : creation.resume
+            ? 'Continuar con el registro'
+            : 'Guardar factura'
+      }
       success={
         projectId === project?.id
           ? 'Factura guardada.'
@@ -310,17 +348,30 @@ function InvoiceForm({
             Registro administrativo de facturas emitidas externamente.
           </span>
         </div>
+        {!original && (comparison.folio || comparison.sii_number) && (
+          <OperationReview key={JSON.stringify(comparison)} input={comparison} />
+        )}
+        <ReviewResult data={creation.result} />
         {imported && (
           <div className="card space-y-2">
             {!!imported.warnings?.length && (
               <p role="alert" className="notice">
-                Lectura ambigua o inválida. Revisa {imported.warnings.join(', ')} en el original.
+                Comprueba el PDF · {imported.warnings.join(' · ')}
               </p>
             )}
             <p>
+              {imported.hes && <>HES {imported.hes} · Verifica el respaldo en Documentación. </>}
               Los campos leídos ayudan a buscar el folio. Al guardar se usa el cliente del folio
               confirmado y se conserva su ficha.
             </p>
+            {!!imported.sources.length && (
+              <details className="text-sm [overflow-wrap:anywhere]">
+                <summary className="cursor-pointer text-primary">Ver valores de origen</summary>
+                {imported.sources.map((s, i) => (
+                  <p key={i}>{s}</p>
+                ))}
+              </details>
+            )}
             <div className="grid gap-2 sm:grid-cols-3">
               <Field
                 label="Cliente leído"
@@ -437,8 +488,8 @@ function InvoiceForm({
       )}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field
-          required={!!original?.sii_number}
-          label={original?.sii_number ? 'Número SII' : 'Número SII (opcional)'}
+          required={!original || original.sii_number != null}
+          label="Número SII"
           kind="identifier"
           value={draft.sii_number}
           onValue={(sii_number) => {
@@ -496,8 +547,7 @@ function InvoiceForm({
                   {folio.data.orders.length
                     ? 'Selecciona una OC de este folio'
                     : 'Solicita y registra la OC con su PDF'}{' '}
-                  antes de guardar con número SII.
-                  {!original?.sii_number && ' Puedes guardar un borrador sin SII.'}
+                  antes de registrar la factura.
                 </p>
               )}
             {orderOpen &&
@@ -603,7 +653,7 @@ function InvoiceForm({
               value={draft.status}
               onChange={(e) => change({ status: e.target.value === 'PAID' ? 'PAID' : 'PENDING' })}
             >
-              <option value="PENDING">{draft.sii_number ? 'Pendiente de pago' : 'Borrador'}</option>
+              <option value="PENDING">Pendiente de pago</option>
               <option value="PAID">Pagada</option>
             </select>
           </label>
@@ -657,10 +707,10 @@ function InvoiceForm({
           )}
         </div>
       )}
-      {!original?.sii_number && (
+      {!original && <p className="notice">Este registro no emite documentos ante el SII.</p>}
+      {original && !original.sii_number && (
         <p className="notice">
-          Sin número SII, el borrador queda fuera de los indicadores. Al registrar el número SII se
-          incorporará con sus fechas comerciales. Este registro no emite documentos ante el SII.
+          Completa el número SII para incluir este borrador en los indicadores.
         </p>
       )}
       {folio.error && (
@@ -670,7 +720,7 @@ function InvoiceForm({
       )}
       {imported && (
         <div className="rounded-lg bg-surface p-3 text-sm">
-          <p className="font-semibold">Importes leídos de la primera página</p>
+          <p className="font-semibold">Importes leídos del PDF</p>
           {(
             [
               ['net_amount', 'Neto'],
@@ -700,7 +750,7 @@ function InvoiceForm({
               Revisa los campos pendientes ·{' '}
               {[
                 !draft.issue_date && 'emisión',
-                !draft.sii_number && 'SII (sin número se guarda como borrador)',
+                !draft.sii_number && 'número SII',
                 !draft.net_amount && 'neto',
                 !draft.iva_amount && 'IVA',
                 !draft.total_amount && 'total',

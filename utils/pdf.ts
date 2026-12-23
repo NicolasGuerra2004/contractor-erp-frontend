@@ -21,12 +21,13 @@ export async function openPdf(blob: Blob) {
   }
 }
 
-export async function readPdf(file: File, firstPage = false) {
+export async function readPdf(file: File, signal?: AbortSignal) {
   const { task, doc } = await openPdf(file);
   try {
     const pages: TextCell[][] = [];
-    if (!firstPage && doc.numPages > 50) throw Error('Demasiadas páginas');
-    for (let p = 1; p <= (firstPage ? 1 : doc.numPages); p++) {
+    if (doc.numPages > 50) throw Error('Demasiadas páginas');
+    for (let p = 1; p <= doc.numPages; p++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       const cells: TextCell[] = [];
@@ -37,6 +38,7 @@ export async function readPdf(file: File, firstPage = false) {
             y: item.transform[5],
             width: item.width,
             text: normalizePdf(item.str),
+            original: item.str,
           });
       }
       if (cells.length > 20000) throw Error('Página demasiado grande');

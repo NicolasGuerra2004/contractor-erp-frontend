@@ -49,8 +49,14 @@ export function projectQuery(term: string) {
   });
 }
 
-export async function createProject(input: ProjectInput) {
-  return (await erpApi.post<Project>('/projects', input)).data;
+export async function createProject(input: ProjectInput, key?: string) {
+  return (
+    await erpApi.post<Project>(
+      '/projects',
+      input,
+      key ? { headers: { 'Idempotency-Key': key } } : undefined,
+    )
+  ).data;
 }
 
 export async function updateProject({ id, version }: Versioned, input: ProjectPatch) {

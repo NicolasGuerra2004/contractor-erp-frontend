@@ -10,7 +10,13 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { QueryFeedback } from '../components/ui/QueryFeedback';
 import type { Page } from '../types/client.types';
 
-const folders = { projects: 'Folio', invoices: 'Factura', purchases: 'Compra', debts: 'Gasto' };
+const folders = {
+  supports: 'HES o informe',
+  projects: 'Folio',
+  invoices: 'Factura',
+  purchases: 'Compra',
+  debts: 'Gasto',
+};
 type Entry = {
   id: string;
   folder: keyof typeof folders;

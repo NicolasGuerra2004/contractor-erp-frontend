@@ -13,15 +13,23 @@ export function ClosureAdjustmentDialog({
   onClose,
   onSuccess,
   onReview,
+  refreshing,
+  refreshError,
 }: {
   project: ProjectRecord;
   onClose: () => void;
   onSuccess: () => void;
   onReview: () => void;
+  refreshing: boolean;
+  refreshError: unknown;
 }) {
   const cache = useQueryClient();
   const [reason, setReason] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
+  const revision = [project.version, project.billing_revision, project.progress.difference].join(
+    '/',
+  );
+  const [approval, approve] = useState('');
+  const confirmed = revision === approval;
   const difference = project.progress.difference;
   const ready =
     project.status === 'COMPLETED' &&
@@ -61,9 +69,9 @@ export function ClosureAdjustmentDialog({
       onReview();
     },
   });
-  const busy = mutation.isPending || complete.isPending;
+  const busy = mutation.isPending || complete.isPending || refreshing;
   const error = mutation.error ?? complete.error;
-  const canSubmit = ready && (!needsAdjustment || (confirmed && !!reason.trim()));
+  const canSubmit = !refreshError && ready && (!needsAdjustment || (confirmed && !!reason.trim()));
   const path = '/folios/detalle/' + project.id;
   const issued = project.invoices.filter((i) => i.sii_number != null && i.status !== 'CANCELLED');
 
@@ -92,7 +100,9 @@ export function ClosureAdjustmentDialog({
         </p>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded bg-surface p-2">
-            <dt className="text-muted">Presupuesto con IVA</dt>
+            <dt className="text-muted">
+              {project.commercial?.discount ? 'Precio acordado con IVA' : 'Presupuesto con IVA'}
+            </dt>
             <dd className="font-mono font-semibold">{money(project.progress.gross)}</dd>
           </div>
           <div className="rounded bg-surface p-2">
@@ -104,7 +114,7 @@ export function ClosureAdjustmentDialog({
             <dd className="font-mono font-semibold">{money(project.progress.paid)}</dd>
           </div>
           <div className="rounded bg-surface p-2">
-            <dt className="text-muted">Diferencia presupuesto − cobrado</dt>
+            <dt className="text-muted">Diferencia precio vigente − cobrado</dt>
             <dd className="font-mono font-semibold">{money(difference)}</dd>
           </div>
         </dl>
@@ -191,6 +201,13 @@ export function ClosureAdjustmentDialog({
                   )}
               </li>
             ))}
+            {project.commercial?.action && (
+              <li>
+                <Link className="text-link" to={path} state={{ billing: true }} onClick={onClose}>
+                  Revisar acuerdo comercial y saldo vigente
+                </Link>
+              </li>
+            )}
             {Math.abs(project.progress.gross - project.progress.invoiced) > 1000 && (
               <li>
                 La diferencia de facturación supera $1.000.{' '}
@@ -212,7 +229,7 @@ export function ClosureAdjustmentDialog({
               type="checkbox"
               className="mt-1 accent-primary"
               checked={confirmed}
-              onChange={(event) => setConfirmed(event.target.checked)}
+              onChange={(event) => approve(event.target.checked ? revision : '')}
             />
             <span>
               Confirmo que el trabajo está terminado.
@@ -221,20 +238,22 @@ export function ClosureAdjustmentDialog({
             </span>
           </label>
         )}
-        {error && <ErrorMessage message={getApiErrorMessage(error)} />}
+        {refreshing && <Loading label="Consultando importes vigentes…" />}
+        {!!(refreshError || error) && (
+          <ErrorMessage message={getApiErrorMessage(refreshError || error)} />
+        )}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>
             {ready ? 'Ahora no' : 'Volver'}
           </button>
-          {isVersionConflict(error) ? (
+          {!!refreshError || isVersionConflict(error) ? (
             <button
               className="btn"
               type="button"
               onClick={() => {
                 mutation.reset();
                 complete.reset();
-                setReason('');
-                setConfirmed(false);
+                approve('');
                 onReview();
               }}
             >
@@ -242,7 +261,7 @@ export function ClosureAdjustmentDialog({
             </button>
           ) : (
             ready && (
-              <button className="btn" disabled={!canSubmit || mutation.isPending}>
+              <button className="btn" disabled={!canSubmit || busy}>
                 {mutation.isPending ? (
                   <Loading label="Cerrando folio…" />
                 ) : needsAdjustment ? (

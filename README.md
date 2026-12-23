@@ -25,6 +25,21 @@ To check two computers, point both local clients at the same isolated test API. 
 
 ## Tests and build
 
+### Local integration with the sibling API
+
+Build `contractor-erp-api` with `npm.cmd run build` first. Use the local PostgreSQL tools described in its README and an installed Edge. From this frontend directory in a separate PowerShell session run
+
+```powershell
+$env:ERP_ISOLATED_BUILD = '1'
+$env:VITE_API_URL = 'http://127.0.0.1:3273/api/v1'
+npm.cmd run build
+if ($LASTEXITCODE -eq 0) { node tests/local-integration.mjs }
+```
+
+The test starts a disposable cluster, applies the API migrations and runs Nest and Vite preview on loopback ports 3273 and 4297. It generates synthetic documents in memory. Browser captures stay in the ignored `qa.local/etapa2` directory. Keep this build separate from publication. Browser tests do not cover the native Tauri host.
+
+Commercial decisions and attachment recovery use the contracts in the API's `docs/ajustes-comerciales.md`. A lost creation response requires a lookup using the same operation key before continuing. Draft recovery stays in memory for the same account. After closing the application, check the folio and its documents before creating a new record. Shared invoice validation records no allocation.
+
 Run `npm run lint`, `npm test` and `npm run build`. The build performs TypeScript checks and emits a Vite site with security headers. Run `npm run test:ui` against that local build with Edge installed. Keep `ERP_SAMPLE_DIR` unset for synthetic tests. The optional external PDF case will be skipped. Set `ERP_CAPTURES` only when local screenshots are required.
 
 ```powershell

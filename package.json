@@ -1,7 +1,7 @@
 {
   "name": "contractor-erp-frontend",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "scripts": {
     "desktop": "node scripts/desktop.mjs",

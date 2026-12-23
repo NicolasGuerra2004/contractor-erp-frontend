@@ -17,7 +17,8 @@ import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { manifest } from '../scripts/manifest.mjs';
 
-const versions = ['0.2.3', '0.2.4'];
+// Build the current source under its real version. The previous installer is historical.
+const versions = [JSON.parse(readFileSync('package.json', 'utf8')).version];
 const lab = resolve('release.local', 'LAB-' + Date.now());
 const work = join(lab, '.build');
 const root = 'https://localhost:8443/updates/';
@@ -26,7 +27,8 @@ const key = join(keyDir, 'temp.key');
 const cli = resolve('node_modules/@tauri-apps/cli/tauri.js');
 const env = {
   ...process.env,
-  VITE_API_URL: 'http://localhost:3000/api/v1',
+  ERP_ISOLATED_BUILD: '1',
+  VITE_API_URL: 'http://127.0.0.1:3000/api/v1',
   CARGO_ENCODED_RUSTFLAGS: '--remap-path-prefix=' + homedir() + '=user',
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '',
 };
@@ -62,6 +64,7 @@ try {
   for (const version of versions) {
     const config = {
       version,
+      identifier: 'com.contractorerp.updaterlab',
       build: { beforeBuildCommand: null },
       bundle: { createUpdaterArtifacts: true },
       plugins: {
@@ -88,7 +91,7 @@ try {
   writeFileSync(join(lab, 'sha256.json'), JSON.stringify(hashes, null, 2));
   writeFileSync(join(lab, 'lab.pub'), pubkey);
   copyFileSync('tests/serve-lab.mjs', join(lab, 'serve-lab.mjs'));
-  console.log('Ambos instaladores de laboratorio verificados. Uso solo en VM.');
+  console.log('Instalador de laboratorio verificado. Uso solo en VM.');
 } finally {
   for (const f of [key, key + '.pub']) if (existsSync(f)) unlinkSync(f);
   rmdirSync(keyDir);

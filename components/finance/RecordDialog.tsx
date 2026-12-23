@@ -8,7 +8,12 @@ import { isAxiosError } from 'axios';
 import { X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { getApiErrorMessage, isVersionConflict, RecordChangedError } from '../../api/erpApi';
+import {
+  CreationConfirmed,
+  getApiErrorMessage,
+  isVersionConflict,
+  RecordChangedError,
+} from '../../api/erpApi';
 import { documentError, uploadDocument, type FileFolder } from '../../api/files';
 import { useFormState } from '../../context/sessionDraft';
 import { DocumentPicker, ReviewLayout } from '../projects/Documents';
@@ -22,7 +27,7 @@ import { refreshFinance, type Events } from './actions';
 
 type Saved = { id: string; version?: number; path?: string | null };
 interface Props extends Events {
-  importInvoice?: (page: TextCell[]) => void;
+  importInvoice?: (page: TextCell[][]) => void;
   reload?: Reload;
   title: string;
   submitLabel: string;
@@ -60,6 +65,7 @@ export function RecordDialog({
   close,
   done,
 }: Props) {
+  const [readError, setReadError] = useFormState('invoice-read-error', '');
   const [start, setStart] = useFormState<'manual' | 'failed' | 'pdf' | null>(
     'invoice-start',
     importInvoice ? null : 'manual',
@@ -100,18 +106,30 @@ export function RecordDialog({
       if (file && folder) {
         if (folder !== 'debts' && record.version === undefined)
           throw new Error('Falta la versión del registro.');
+        if (
+          saved &&
+          folder !== 'debts' &&
+          (await fileReview(folder, saved.id, () => {})).version !== saved.version
+        )
+          throw new RecordChangedError('El registro cambió. Comprueba si ya se guardó el PDF.');
         const uploaded =
           folder === 'debts'
             ? await uploadDocument(record.id, file, folder)
             : await uploadDocument(record.id, file, folder, record.version!);
         setSaved({ id: record.id, version: uploaded.version, path: uploaded.url });
       }
+      return record;
     },
-    onSuccess: () => {
+    onSuccess: (record) => {
       refreshFinance(cache);
       leave();
       if (repeat && another) another();
-      else done(success);
+      else
+        done(
+          importInvoice
+            ? success + ' ID ' + record.id + ' · ' + (file ? 'PDF adjunto.' : 'Sin adjunto.')
+            : success,
+        );
       if (paidProject) requestClosure({ id: paidProject, offer: true });
     },
     onError: (err) => {
@@ -183,6 +201,7 @@ export function RecordDialog({
     if (!dirty && !file && attachment) return setError('No hay cambios para guardar.');
     if (
       uncertain &&
+      !importInvoice &&
       !savedId &&
       !window.confirm(
         'La respuesta anterior no se pudo confirmar. ¿Verificaste que la operación sigue pendiente antes de repetirla?',
@@ -212,8 +231,9 @@ export function RecordDialog({
       <PdfImport
         label="factura"
         cancel={close}
-        apply={(pages) => importInvoice(pages[0])}
+        apply={importInvoice}
         start={(selected, failed) => {
+          setReadError(failed ?? '');
           setFile(selected);
           setStart(!selected ? 'manual' : failed ? 'failed' : 'pdf');
         }}
@@ -247,11 +267,11 @@ export function RecordDialog({
             <X size={18} />
           </button>
         </header>
-        <ReviewLayout file={file} failed={start === 'failed'}>
+        <ReviewLayout file={file} failed={start === 'failed' ? readError : undefined}>
           <fieldset className="min-w-0 space-y-4 p-4" disabled={pending || changed || blocked}>
             {savedId ? (
               <p role="status" className="notice">
-                El registro ya está guardado.{' '}
+                El registro ya está guardado. ID {savedId}.{' '}
                 {pending
                   ? 'Subiendo el archivo…'
                   : blocked
@@ -277,7 +297,7 @@ export function RecordDialog({
             )}
           </fieldset>
         </ReviewLayout>
-        {uncertain && !savedId && (
+        {uncertain && !savedId && !(mutation.error instanceof CreationConfirmed) && (
           <p className="notice">Verifica si el registro se guardó antes de repetir la operación.</p>
         )}
         {blocked && load && (
@@ -306,7 +326,13 @@ export function RecordDialog({
         {!excess &&
           (error || (mutation.error && (!load || !isVersionConflict(mutation.error)))) && (
             <div className="max-h-28 overflow-auto px-3 pb-2">
-              <ErrorMessage message={error || getApiErrorMessage(mutation.error)} />
+              {!error && mutation.error instanceof CreationConfirmed ? (
+                <p role="status" className="notice">
+                  {mutation.error.message}
+                </p>
+              ) : (
+                <ErrorMessage message={error || getApiErrorMessage(mutation.error)} />
+              )}
             </div>
           )}
         <footer className="form-bar shrink-0 border-t">
