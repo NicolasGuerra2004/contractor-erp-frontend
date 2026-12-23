@@ -131,7 +131,15 @@ test('the business day follows Santiago and overdue status starts the next day',
   for (const status of ['PAID', 'CANCELLED'])
     assert.equal(isOverdue({ ...invoice, status }, '2026-12-15'), false);
 });
-test('invoices without SII numbers retain amounts and status and let the server assign missing due dates', () => {
+test('new invoices require an SII number, including pending invoices', () => {
+  const draft = invoiceDraft(project, invoice);
+  for (const sii_number of ['', '  '])
+    assert.equal(invoiceError({ ...draft, sii_number }), 'Ingresa el número SII de la factura.');
+  for (const sii_number of ['0', 'abc', '2147483648'])
+    assert.ok(invoiceError({ ...draft, sii_number }));
+  assert.equal(invoiceError(draft), undefined);
+});
+test('legacy drafts retain amounts and status and let the server assign missing due dates', () => {
   const draft = invoiceDraft(project, { ...invoice, is_draft: true, sii_number: null });
   draft.due_date = '';
   const data = JSON.parse(JSON.stringify(invoiceInput(draft)));

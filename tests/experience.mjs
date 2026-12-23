@@ -497,7 +497,8 @@ test(
       await capture('inicio-amplio');
       await page.getByRole('link', { name: 'Registrar factura', exact: true }).click();
       await click('Registrar manualmente');
-      const sii = page.getByLabel('Número SII (opcional)');
+      const sii = page.getByLabel('Número SII', { exact: true });
+      assert.equal(await sii.evaluate((field) => field.required), true);
       await sii.pressSequentially('0a1e+2');
       await sii.press('Enter');
       assert.equal(await sii.inputValue(), '12');

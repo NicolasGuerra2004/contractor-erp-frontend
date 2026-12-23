@@ -166,6 +166,7 @@ export async function fileReview(
         ? await getInvoice(id)
         : await getPurchase(id);
   return {
+    version: record.version,
     text: serverSummary(record),
     apply: () =>
       accept(record.version, 'receipt_path' in record ? record.receipt_path : record.pdf_path),

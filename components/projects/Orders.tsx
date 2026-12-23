@@ -125,6 +125,7 @@ export function Orders({
         >
           {!onSaved && <OrderGuard dirty={dirty} busy={create.isPending} />}
           <fieldset disabled={create.isPending} className="grid items-end gap-3 sm:grid-cols-2">
+            <p className="text-sm text-muted sm:col-span-2">Ingreso manual. Conserva el prefijo y los ceros. Comprueba la fecha de la orden, que puede diferir de la publicación o entrega.</p>
             <Field
               label="Número de orden"
               required

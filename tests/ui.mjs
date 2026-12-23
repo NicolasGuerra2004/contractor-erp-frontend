@@ -91,7 +91,7 @@ test(
         auth &&= req.headers().authorization === 'Bearer ' + session;
         const json = (data) => route.fulfill({ json: data });
         if (path === 'auth/check-status') {
-          assert.equal(req.headers()['x-erp-client-version'], '0.2.4');
+          assert.equal(req.headers()['x-erp-client-version'], '0.2.5');
           if (required)
             return route.fulfill({
               status: 426,
@@ -99,6 +99,7 @@ test(
             });
           return json({ ...user, token: session });
         }
+        if (path === 'files/projects/id/supports') return json([]);
         if (path.startsWith('materials/project/')) return json([]);
         if (path === 'clients')
           return json({ ...empty, data: [client], meta: { ...empty.meta, total: 1 } });
@@ -251,6 +252,9 @@ test(
       await button('Monto fijo ($)').click();
       assert.ok((await field('Monto combinado (CLP)').inputValue()) === '0');
       await field('Monto combinado (CLP)').fill('101');
+      await button('Siguiente').click();
+      await page.getByText(/Revisa las diferencias del PDF/).waitFor();
+      await page.getByLabel(/Revisé las diferencias con el PDF/).check();
       await button('Siguiente').click();
       await button('Siguiente').click();
       step = 'guardado parcial';

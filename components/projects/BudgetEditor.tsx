@@ -8,6 +8,7 @@ import { hasPendingEntry } from '../ui/entryForm';
 import { Field } from '../ui/Field';
 import {
   equivalentPercent,
+  needsSourceReview,
   recalculate,
   withVat,
   itemTotal,
@@ -22,7 +23,7 @@ interface Props {
 
 export function BudgetEditor({ draft, change }: Props) {
   const rows = draft.details;
-  const [previousPercent, remember] = useState(draft.percent ?? '20');
+  const [previousPercent, remember] = useState(draft.percent ?? (draft.source ? '' : '20'));
   const net = Number(draft.total_net);
   const source = draft.source;
   const sourceAmounts = source
@@ -36,7 +37,7 @@ export function BudgetEditor({ draft, change }: Props) {
   function switchMode(rate: boolean) {
     if (rate === percentage) return;
     if (!rate) {
-      remember(draft.percent || '20');
+      remember(draft.percent || (draft.source ? '' : '20'));
       return change({
         percent: null,
         general_expenses: draft.general_expenses || '0',
@@ -163,7 +164,7 @@ export function BudgetEditor({ draft, change }: Props) {
             <div key={label}>
               <dt className="text-xs text-muted">{label}</dt>
               <dd className="font-mono font-semibold">
-                {!draft.total_net && i > 0
+                {!draft.total_cost || (!draft.total_net && i > 0)
                   ? '—'
                   : money(
                       [Number(draft.total_cost), extra, net, withVat(net) - net, withVat(net)][i],
@@ -183,12 +184,14 @@ export function BudgetEditor({ draft, change }: Props) {
                   (sourceAmounts[i] !== '' ? money(Number(sourceAmounts[i])) : 'pendiente'),
               )
               .join(' · ')}
-            {source.total_net &&
+            {draft.total_net &&
+              source.total_net &&
               source.total_net !== draft.total_net &&
               ' · Diferencia de neto ' +
                 money(Math.abs(Number(source.total_net) - net)) +
                 '. Revisa las partidas y el recargo.'}
-            {source.total_cost &&
+            {draft.total_cost &&
+              source.total_cost &&
               source.total_cost !== draft.total_cost &&
               ' · El costo directo difiere del PDF.'}
           </p>
@@ -231,7 +234,7 @@ export function BudgetEditor({ draft, change }: Props) {
               {rows.map((row, index) => {
                 const total = itemTotal(row);
                 return (
-                  <tr key={index}>
+                  <tr key={row.evidence?.id ?? index}>
                     <td className="self-center px-2 font-mono font-semibold text-primary lg:w-12 lg:text-center">
                       <span className="lg:hidden">Ítem </span>
                       <EntryInput
@@ -252,10 +255,43 @@ export function BudgetEditor({ draft, change }: Props) {
                         value={row.description}
                         onChange={(e) => update(index, { description: e.target.value })}
                       />
+                      {row.evidence && (
+                        <details className="my-1 whitespace-normal break-words font-normal">
+                          <summary className="cursor-pointer text-primary">
+                            Origen · pág. {row.evidence.page}
+                          </summary>
+                          <p className="whitespace-pre-line">{row.evidence.original}</p>
+                          {row.evidence.notes.map((n) => (
+                            <p key={n}>{n}</p>
+                          ))}
+                          {row.evidence.calculated && (
+                            <p>
+                              Cálculo del PDF · {money(Number(row.evidence.calculated))} ·{' '}
+                              {row.source_total
+                                ? 'Impreso ' + money(Number(row.source_total))
+                                : 'Sin total impreso'}
+                            </p>
+                          )}
+                        </details>
+                      )}
                     </td>
                     {row.heading ? (
                       <td colSpan={4} className="text-muted">
                         Encabezado
+                        <button
+                          type="button"
+                          className="text-link ml-2"
+                          onClick={() =>
+                            update(index, {
+                              heading: false,
+                              unit: '',
+                              quantity: '',
+                              unit_price: '',
+                            })
+                          }
+                        >
+                          Convertir en partida
+                        </button>
                       </td>
                     ) : (
                       <>
@@ -299,6 +335,14 @@ export function BudgetEditor({ draft, change }: Props) {
                           className="px-2 text-right font-mono font-semibold max-lg:p-1 max-lg:leading-8 lg:w-32"
                         >
                           {total === null ? '—' : money(total)}
+                          {row.evidence?.missingAmount && (
+                            <p className="text-warning">
+                              Sin total impreso
+                              {row.evidence.calculated
+                                ? ' · Cálculo ' + money(Number(row.evidence.calculated))
+                                : ''}
+                            </p>
+                          )}
                           {row.source_total && total !== Number(row.source_total) && (
                             <p className="text-warning">PDF {money(Number(row.source_total))}</p>
                           )}
@@ -330,6 +374,18 @@ export function BudgetEditor({ draft, change }: Props) {
           </p>
         )}
       </section>
+      {source && needsSourceReview(draft) && (
+        <label className="notice flex gap-2">
+          <input
+            type="checkbox"
+            checked={!!source.confirmed}
+            disabled={!draft.total_net || !draft.total_cost}
+            onChange={(e) => change({ source: { ...source, confirmed: e.target.checked } })}
+          />
+          Revisé las diferencias con el PDF y confirmo las partidas, los recargos y el neto del
+          borrador {draft.total_net ? money(net) : 'pendiente'}.
+        </label>
+      )}
       <div className="toolbar sticky bottom-0 rounded-lg max-sm:gap-1 max-sm:text-xs border border-line bg-card px-3 py-2 text-sm shadow-xs">
         <span>{quantity(rows.filter((r) => !r.heading).length, 'partida')}</span>
         <span>

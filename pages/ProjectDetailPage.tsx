@@ -1,3 +1,6 @@
+import { CommercialTerms } from '../components/projects/CommercialTerms';
+import { ProjectSupports } from '../components/projects/ProjectSupports';
+import { SharedInvoice } from '../components/invoices/SharedInvoice';
 import { nextInstallment } from '../components/projects/budget';
 import { ProjectState } from '../components/projects/ProjectCard';
 import { useClosure } from '../components/projects/closure';
@@ -13,7 +16,7 @@ import {
   Pencil,
   ReceiptText,
 } from 'lucide-react';
-import { useState, useRef } from 'react';
+import { Activity, useState, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { projectQuery } from '../api/projects';
 import { getProjectReport, type ProjectReport } from '../api/reports';
@@ -77,7 +80,14 @@ function Balance({ report }: { report: ProjectReport }) {
         Balance del folio
       </h2>
       <dl className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-        <Metric label="Presupuesto neto" value={p.quoted_net} />
+        <Metric
+          label={
+            p.effective_net !== undefined && p.effective_net !== p.quoted_net
+              ? 'Neto vigente'
+              : 'Presupuesto neto'
+          }
+          value={p.effective_net ?? p.quoted_net}
+        />
         <Metric label="Materiales reales" value={costs.actual_materials_net} />
         <Metric
           label="Gastos generales y utilidades"
@@ -98,8 +108,8 @@ function Balance({ report }: { report: ProjectReport }) {
         </span>
       </div>
       <p className="text-xs text-muted">
-        El margen descuenta los materiales reales del presupuesto neto. Otros costos operativos
-        pueden reducir la utilidad final.
+        El margen descuenta los materiales reales del neto vigente. Otros costos operativos pueden
+        reducir la utilidad final.
       </p>
     </section>
   );
@@ -138,7 +148,10 @@ function Billing({
         </span>
       </div>
       <dl className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-        <Metric label="Presupuesto con IVA" value={p.gross} />
+        <Metric
+          label={project.commercial?.discount ? 'Precio acordado con IVA' : 'Presupuesto con IVA'}
+          value={p.gross}
+        />
         <Metric label="Total facturado" value={p.invoiced} />
         <Metric label="Total cobrado" value={p.paid} />
         <Metric label="Pendiente de facturar" value={p.pending_invoice} />
@@ -148,10 +161,10 @@ function Billing({
           note="Solo facturas emitidas"
         />
         <Metric
-          label={adjustment ? 'Saldo administrativo' : 'Presupuesto aún no cobrado'}
+          label={adjustment ? 'Saldo administrativo' : 'Precio aún no cobrado'}
           value={adjustment ? 0 : Math.max(0, p.gross - p.paid)}
           highlight
-          note={adjustment ? 'Incluye el ajuste aceptado' : 'Presupuesto menos cobros'}
+          note={adjustment ? 'Incluye el ajuste aceptado' : 'Precio vigente menos cobros'}
         />
       </dl>
       {!adjustment && p.invoiced > p.gross && (
@@ -245,12 +258,12 @@ function Billing({
                 {adjustment
                   ? '✓ Diferencia aceptada'
                   : !delta
-                    ? '✓ Facturación igual al presupuesto'
-                    : 'Diferencia entre presupuesto y facturación de ' +
+                    ? '✓ Facturación igual al precio vigente'
+                    : 'Diferencia entre precio vigente y facturación de ' +
                       money(delta) +
                       (withinTolerance
                         ? ' · Dentro de la tolerancia. Requiere confirmación al cerrar.'
-                        : ' · Supera la tolerancia máxima de $1.000.')}
+                        : ' · Supera el ajuste menor de $1.000. Revisa el acuerdo comercial.')}
               </li>
             )}
           </ul>
@@ -327,8 +340,14 @@ function Budget({ project }: { project: ProjectRecord }) {
           label="Gastos generales y utilidades"
           value={project.general_expenses + project.utilities}
         />
-        <Metric label="IVA 19%" value={project.progress.gross - project.total_net} />
-        <Metric label="Total con IVA" value={project.progress.gross} />
+        <Metric
+          label="IVA 19%"
+          value={(project.commercial?.original_total ?? project.progress.gross) - project.total_net}
+        />
+        <Metric
+          label="Total con IVA"
+          value={project.commercial?.original_total ?? project.progress.gross}
+        />
         <Metric label="Presupuesto neto" value={project.total_net} highlight />
       </dl>
       <p>Presupuesto realizado por {project.prepared_by || '—'}</p>
@@ -552,6 +571,14 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
             onCloseRequest={() => requestClosure({ id: project.id })}
           />
         )}
+        {project.commercial && (
+          <Activity mode={summary || invoicing ? 'visible' : 'hidden'}>
+            <CommercialTerms project={project} />
+          </Activity>
+        )}
+        <Activity mode={invoicing ? 'visible' : 'hidden'}>
+          <SharedInvoice project={project} />
+        </Activity>
         {summary && <RelatedProjects project={project} />}
         {(summary || invoicing) && <Installments project={project} open={open} />}
         {(summary || invoicing || materials) &&
@@ -567,9 +594,13 @@ function ProjectPanel({ project }: { project: ProjectRecord }) {
         {tab === 'Documentación' && (
           <>
             <Orders beforeLeave={order} project={project} initialOpen={!!state?.addOrder} />
+
             <Attachments project={project} open={open} />
           </>
         )}
+        <Activity mode={tab === 'Documentación' ? 'visible' : 'hidden'}>
+          <ProjectSupports project={project} />
+        </Activity>
       </div>
       {operation && (
         <FinanceDialog

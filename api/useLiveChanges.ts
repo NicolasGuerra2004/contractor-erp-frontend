@@ -18,6 +18,7 @@ const dependencies: Record<string, string[]> = {
     'additional-parent',
   ],
   invoices: ['projects', 'invoices', 'reports', 'finance-editor/invoice', 'editor'],
+  project_supports: ['projects'],
   project_orders: ['projects', 'reports/notifications', 'editor'],
   materials: ['materials', 'projects', 'reports/project', 'finance-editor/purchase'],
   purchase_documents: ['materials', 'projects', 'reports', 'finance-editor/purchase'],

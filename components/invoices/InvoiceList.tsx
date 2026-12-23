@@ -45,6 +45,13 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
   return (
     <section className="space-y-2">
       <h2 className="section-title">Plan de pagos con IVA</h2>
+      {!!project.commercial?.discount && (
+        <p className="notice">
+          El plan conserva los importes originales. Precio acordado {money(project.progress.gross)}{' '}
+          · Falta facturar {money(project.progress.pending_invoice)} en total. La rebaja no se
+          reparte automáticamente entre cuotas.
+        </p>
+      )}
       {!project.payment_plan && (
         <p className="text-sm text-muted">
           Folio histórico sin plan de pagos. Se muestran las facturas activas.
@@ -84,7 +91,7 @@ export function Installments({ project, open }: { project: ProjectRecord; open: 
                 <span>Facturado {money(billed)}</span>
                 <span>Cobrado {money(paid)}</span>
               </div>
-              {plan && !project.active_closure_adjustment && (
+              {plan && !project.active_closure_adjustment && !project.commercial?.discount && (
                 <p className="text-xs text-muted">
                   Saldo de la cuota {money(Math.max(0, plan.amount - billed))}
                 </p>

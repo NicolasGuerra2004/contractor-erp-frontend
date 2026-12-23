@@ -263,7 +263,7 @@ async function checkPrevious(previous) {
     const original = Object.keys(sources.files).filter((k) =>
       k.startsWith('api/src/database/migrations/'),
     );
-    assert.equal(original.length, 10);
+    assert.equal(original.length, 11);
     for (const key of original)
       assert.equal(await hash(join(backendRoot, key.slice(4))), sources.files[key], key);
   }
@@ -447,10 +447,10 @@ function checkRuntime(expected, modules) {
   const migrations = code.filter((n) => n.startsWith('database/migrations/'));
   const db = require('./dist/database/release-schema');
   db.checkReleaseFiles();
-  assert.equal(db.sourceVersion, '0.2.3');
-  assert.equal(db.targetVersion, '0.2.4');
-  assert.equal(db.previous.length, 10);
-  assert.deepEqual(db.pending, ['RetiredDocuments1797400000000']);
+  assert.equal(db.sourceVersion, '0.2.4');
+  assert.equal(db.targetVersion, '0.2.5');
+  assert.equal(db.previous.length, 11);
+  assert.deepEqual(db.pending, ['CommercialDecisions1798000000000', 'OperationRecovery1798100000000']);
   assert.equal(migrations.length, db.current.length);
   assert.ok(migrations.includes('database/migrations/1797360000000-PaymentPlans.js'));
   assert.ok(migrations.includes('database/migrations/1797350000000-FolioWorkflow.js'));

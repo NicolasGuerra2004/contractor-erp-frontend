@@ -12,6 +12,7 @@ import type {
 } from '../../types/project.types';
 
 export interface ItemDraft {
+  evidence?: import('../../utils/budgetRows.ts').RowEvidence;
   item_number: string | number;
   heading?: boolean;
   source_total?: string;
@@ -34,7 +35,14 @@ export interface ProjectDraft {
   assignee_email: string;
   prepared_by: string;
   percent: string | null;
-  source?: { total_net: string; total_cost: string; general_expenses: string; utilities: string };
+  source?: {
+    requiresReview?: boolean;
+    confirmed?: boolean;
+    total_net: string;
+    total_cost: string;
+    general_expenses: string;
+    utilities: string;
+  };
   status: ProjectStatus;
   payment_modality: PaymentMode;
   // null preserves a legacy folio. Undefined uses the proposed distribution.
@@ -224,6 +232,13 @@ export function equivalentPercent(draft: ProjectDraft) {
 }
 
 export function recalculate(draft: ProjectDraft): ProjectDraft {
+  // An incomplete source has no trustworthy calculated total, even if other lines add up.
+  if (
+    draft.source &&
+    (!draft.details.some((i) => !i.heading) || draft.details.some((i) => itemTotal(i) === null))
+  ) {
+    return { ...draft, total_cost: '', total_net: '' };
+  }
   const cost = draft.details.reduce((sum, row) => sum + (itemTotal(row) ?? 0), 0);
   const rate = draft.percent?.replace(',', '.');
   const amount =
@@ -273,7 +288,23 @@ export function validateGeneral(draft: ProjectDraft) {
   if (!civilDate(draft.date)) return 'Selecciona una fecha comercial válida.';
 }
 
+export function needsSourceReview(draft: ProjectDraft) {
+  const s = draft.source;
+  return (
+    !!s &&
+    (s.requiresReview ||
+      s.total_cost !== draft.total_cost ||
+      s.total_net !== draft.total_net ||
+      s.general_expenses !== draft.general_expenses ||
+      s.utilities !== draft.utilities ||
+      draft.details.some(
+        (i) => !i.heading && (!i.source_total || itemTotal(i) !== Number(i.source_total)),
+      ))
+  );
+}
 export function validateBudget(draft: ProjectDraft) {
+  if (draft.source && draft.details.some((i) => !i.heading && itemTotal(i) === null))
+    return 'Corrige cantidades y precios pendientes. El sistema admite hasta dos decimales sin redondear el PDF.';
   if (draft.percent !== null && !/^\d{1,6}(?:[.,]\d{1,2})?$/.test(draft.percent))
     return 'Ingresa un recargo de 0 % a 999.999,99 % con hasta dos decimales. Por ejemplo, 12,5.';
   if (!draft.details.some((d) => !d.heading))
@@ -303,6 +334,8 @@ export function validateBudget(draft: ProjectDraft) {
     sum !== Number(draft.total_net)
   )
     return 'Revisa la suma de partidas y el neto.';
+  if (needsSourceReview(draft) && !draft.source?.confirmed)
+    return 'Revisa las diferencias del PDF y confirma los valores corregidos antes de continuar.';
 }
 
 export function projectInput(draft: ProjectDraft): ProjectInput {

@@ -1,3 +1,6 @@
+import { useCreation } from '../components/projects/useCreation';
+import { compactRut } from '../components/clients/rut';
+import { OperationReview, ReviewResult } from '../components/projects/OperationReview';
 import { useClosure } from '../components/projects/closure';
 import { PdfImport } from '../components/projects/PdfImport';
 import { extractBudget } from '../utils/extract';
@@ -11,7 +14,12 @@ import { flushSync } from 'react-dom';
 import { VersionReview } from '../components/finance/VersionReview';
 import { serverSummary } from '../components/finance/review';
 import { changedFields } from '../components/finance/forms';
-import { getApiErrorMessage, isVersionConflict } from '../api/erpApi';
+import {
+  CreationConfirmed,
+  getApiErrorMessage,
+  isVersionConflict,
+  RecordChangedError,
+} from '../api/erpApi';
 import { documentError, uploadDocument } from '../api/files';
 import {
   createProject,
@@ -81,6 +89,11 @@ function ProjectEditor({
   const [file, setFile] = useFormState<File | undefined>('file', undefined);
   const [error, setError] = useState('');
   const [saved, setSaved] = useFormState<Project | undefined>('saved', undefined);
+  const [readError, setReadError] = useFormState('budget-read-error', '');
+  const [reading, setReading] = useFormState<ReturnType<typeof extractBudget> | undefined>(
+    'budget-reading',
+    undefined,
+  );
   const [start, setStart] = useFormState<'manual' | 'pdf' | 'failed' | null>(
     'project-start',
     opened ? 'manual' : null,
@@ -107,6 +120,14 @@ function ProjectEditor({
       ? `Crear folio ${draft.sheet}-${draft.additional_number}`
       : 'Crear nuevo folio de proyecto';
 
+  const creation = useCreation('project');
+  const comparison = {
+    folio: draft.sheet + (draft.additional_number ? '-' + draft.additional_number : ''),
+    rut: draft.client?.rut,
+    title: draft.title.trim() || undefined,
+    work_place: draft.work_place.trim() || undefined,
+    project_net: draft.total_net ? Number(draft.total_net) : undefined,
+  };
   const save = useMutation({
     networkMode: 'always',
     retry: false,
@@ -118,12 +139,19 @@ function ProjectEditor({
           const patch = projectChanges(initial, input);
           project = Object.keys(patch).length ? await updateProject(existing, patch) : existing;
         } else {
-          project = await createProject(input);
+          project = await creation.run(
+            input,
+            comparison,
+            (key) => createProject(input, key),
+            getProject,
+          );
         }
         if (!project?.id) throw new Error('El servidor no confirmó el folio.');
         if (file) flushSync(() => setSaved(project));
       }
       if (file) {
+        if (saved && (await getProject(saved.id)).version !== saved.version)
+          throw new RecordChangedError('El folio cambió. Comprueba si ya se guardó el PDF.');
         const result = await uploadDocument(project.id, file, 'projects', project.version);
         project = { ...project, pdf_path: result.url, version: result.version };
         setSaved(project);
@@ -140,14 +168,18 @@ function ProjectEditor({
         state: {
           fromBoard: state?.fromBoard,
           addOrder,
-          notice: file ? 'Folio guardado y documento cargado.' : 'Folio guardado.',
+          notice:
+            'Folio ' +
+            (project.commercial_sheet ?? project.sheet) +
+            ' guardado. ' +
+            (project.pdf_path ? 'Documento adjunto.' : 'Sin adjunto.'),
         },
       });
     },
     onError: (error) => {
       const status = isAxiosError(error) ? error.response?.status : undefined;
       if (status === 401) return;
-      if (isVersionConflict(error)) setReview('blocked');
+      if (isVersionConflict(error) || error instanceof RecordChangedError) setReview('blocked');
       if (!status || status >= 500) setUncertain(true);
       if (
         !status ||
@@ -166,8 +198,17 @@ function ProjectEditor({
   );
 
   function change(patch: Partial<ProjectDraft>) {
+    creation.clear();
     setDraft((old) => {
       const next = { ...old, ...patch };
+      if (
+        old.source &&
+        !patch.source &&
+        ['details', 'percent', 'sheet', 'client', 'general_expenses', 'utilities'].some(
+          (k) => k in patch,
+        )
+      )
+        next.source = { ...old.source, confirmed: false };
       if (patch.client && patch.client.id !== old.client?.id) {
         if (!existing) next.requires_order = patch.client.requires_order ?? false;
         next.assignee = '';
@@ -175,7 +216,8 @@ function ProjectEditor({
       }
       return patch.details !== undefined ||
         patch.percent !== undefined ||
-        patch.general_expenses !== undefined
+        patch.general_expenses !== undefined ||
+        patch.utilities !== undefined
         ? recalculate(next)
         : next;
     });
@@ -249,6 +291,7 @@ function ProjectEditor({
     }
     if (
       uncertain &&
+      !!existing &&
       !saved &&
       !window.confirm(
         'La operación no se pudo confirmar. ¿Verificaste el folio antes de repetirla?',
@@ -264,16 +307,8 @@ function ProjectEditor({
       setError(documentError(file));
       return;
     }
-    if (
-      !saved &&
-      draft.status === 'PAID' &&
-      existing?.status !== 'PAID' &&
-      (!existing?.progress.can_close || Number(draft.total_net) !== existing.total_net)
-    ) {
-      return setError(
-        'Para cerrar, todas las facturas emitidas deben estar pagadas, con PDF y sumar el presupuesto con IVA. Revisa la ficha.',
-      );
-    }
+    if (!saved && draft.status === 'PAID' && existing?.status !== 'PAID')
+      return setError('Guarda los cambios y solicita el cierre por separado desde la ficha.');
     if (!saved && existing) {
       const changes = projectChanges(initial, projectInput(draft));
       if (!Object.keys(changes).length && !file && !addOrder) {
@@ -298,21 +333,43 @@ function ProjectEditor({
         label="presupuesto"
         cancel={close}
         start={(selected, failed) => {
+          setReadError(failed ?? '');
           setFile(selected);
           setStart(!selected ? 'manual' : failed ? 'failed' : 'pdf');
         }}
-        apply={(pages) => {
-          const { warnings, ...parsed } = extractBudget(pages);
-          if (!parsed.details.length && !parsed.sheet && !parsed.title) throw Error();
+        apply={(pages, filename) => {
+          const parsed = extractBudget(pages, filename);
+          const { warnings } = parsed;
+          setReading(parsed);
+          if (
+            !parsed.details.length &&
+            !parsed.sheet &&
+            !parsed.title &&
+            !parsed.total_net &&
+            !parsed.customer &&
+            !parsed.rut
+          )
+            throw Error();
           const { total_cost, general_expenses, utilities, total_net } = parsed;
           // Some documents combine the two components on one line.
           change({
-            ...parsed,
+            title: parsed.title,
+            work_place: parsed.work_place,
+            prepared_by: parsed.prepared_by,
+            date: parsed.date,
+            details: parsed.details,
+            sheet: parsed.sheet,
             ...(parent && { sheet: String(parent.sheet) }),
             general_expenses,
             utilities,
-            percent: null,
-            source: { total_cost, general_expenses, utilities, total_net },
+            percent: parsed.percent,
+            source: {
+              total_cost,
+              general_expenses,
+              utilities,
+              total_net,
+              requiresReview: !!parsed.issues.length || !!parsed.warnings.length,
+            },
           });
           if (warnings.length)
             setError(
@@ -386,11 +443,19 @@ function ProjectEditor({
               </button>
             ))}
           </div>
-          <ReviewLayout section={active} file={file} failed={start === 'failed'}>
+          <ReviewLayout
+            section={active}
+            file={file}
+            failed={start === 'failed' ? readError : undefined}
+          >
             <fieldset
               disabled={save.isPending || blocked}
               className="min-h-60 min-w-0 space-y-4 p-4"
             >
+              {!existing && !saved && draft.sheet && (active === 0 || active === 3) && (
+                <OperationReview key={JSON.stringify(comparison)} input={comparison} />
+              )}
+              <ReviewResult data={creation.result} />
               {active === 0 && start === 'pdf' && (
                 <p role="status" className="rounded-lg bg-soft px-3 py-2 text-sm">
                   Revisa los datos y completa lo que falta. Partidas detectadas ·{' '}
@@ -399,6 +464,54 @@ function ProjectEditor({
                     <strong>Pendiente de revisar · {missing.join(', ')}</strong>
                   )}
                 </p>
+              )}
+              {reading && (active === 0 || active === 1 || active === 3) && (
+                <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
+                  {(reading.customer || reading.rut) && (
+                    <p>
+                      Cliente leído · {reading.customer} {reading.rut}. Comprueba la razón social y
+                      el RUT antes de seleccionar.
+                    </p>
+                  )}
+                  {reading.rut &&
+                    draft.client &&
+                    compactRut(reading.rut) !== compactRut(draft.client.rut) && (
+                      <p role="alert" className="notice">
+                        El RUT del presupuesto difiere del cliente seleccionado. Revisa la
+                        asociación antes de guardar.
+                      </p>
+                    )}
+                  {(reading.gross || reading.iva) && (
+                    <p>
+                      PDF · {reading.taxLabelConflict ? 'Base propuesta' : 'Neto'}{' '}
+                      {reading.total_net || 'sin indicar'} · IVA {reading.iva || 'sin indicar'} ·
+                      Bruto {reading.gross || 'sin indicar'}
+                    </p>
+                  )}
+                  {(reading.sources.length > 0 || reading.headers.length > 0) && (
+                    <details>
+                      <summary className="cursor-pointer text-primary">
+                        Ver importes y encabezados de origen
+                      </summary>
+                      {reading.headers.map((h, i) => (
+                        <p key={i}>{h}</p>
+                      ))}
+                      {reading.sources.map((s, i) => (
+                        <p key={i}>
+                          Pág. {s.page} · {s.original} · {s.reason} {s.value}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                  {reading.issues.length > 0 && (
+                    <details open className="notice">
+                      <summary>Revisar lectura del PDF</summary>
+                      {reading.issues.map((x) => (
+                        <p key={x}>{x}</p>
+                      ))}
+                    </details>
+                  )}
+                </div>
               )}
               {active === 0 && (
                 <ProjectGeneral
@@ -474,6 +587,15 @@ function ProjectEditor({
                       path={(saved ?? existing)?.pdf_path}
                       file={file}
                       onChange={(selected) => {
+                        if (
+                          reading &&
+                          selected &&
+                          selected !== file &&
+                          !window.confirm(
+                            'El PDF cambiará. Los datos y las referencias de origen se conservarán del documento inicial. ¿Continuar?',
+                          )
+                        )
+                          return;
                         setFile(selected);
                         setStart('manual');
                         setError(selected ? documentError(selected) : '');
@@ -524,7 +646,13 @@ function ProjectEditor({
           )}
           {(error || (save.error && !isVersionConflict(save.error))) && (
             <div className="max-h-28 overflow-auto px-3 pb-2">
-              <ErrorMessage message={error || getApiErrorMessage(save.error)} />
+              {!error && save.error instanceof CreationConfirmed ? (
+                <p role="status" className="notice">
+                  {save.error.message}
+                </p>
+              ) : (
+                <ErrorMessage message={error || getApiErrorMessage(save.error)} />
+              )}
             </div>
           )}
           <footer className="form-bar shrink-0 border-t">
@@ -565,6 +693,12 @@ function ProjectEditor({
                   'Reintentar carga'
                 ) : existing ? (
                   'Guardar cambios'
+                ) : creation.resume ? (
+                  file ? (
+                    'Retomar adjunto'
+                  ) : (
+                    'Continuar'
+                  )
                 ) : (
                   'Crear folio'
                 )}

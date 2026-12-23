@@ -148,7 +148,7 @@ export function ReviewLayout({
   section?: number;
   file?: File;
   children: ReactNode;
-  failed?: boolean;
+  failed?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState(() => window.matchMedia('(min-width: 85rem)').matches);
@@ -181,8 +181,7 @@ export function ReviewLayout({
           </button>
           {failed && (
             <p role="alert" className="w-full text-warning">
-              No se pudo extraer el contenido. Conservamos el PDF. Completa los datos manualmente o
-              cambia el archivo.
+              {failed} Conservamos el PDF. Completa los datos manualmente o cambia el archivo.
             </p>
           )}
         </div>

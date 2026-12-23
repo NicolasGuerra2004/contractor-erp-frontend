@@ -36,6 +36,11 @@ function nextAction(project: ProjectRecord) {
     return ['Folio cerrado y pagado', 'Consulta los documentos y pagos en la ficha.'];
   if (project.status === 'PENDING')
     return ['Trabajo pendiente', 'Marca el trabajo como completado cuando haya terminado.'];
+  if (project.commercial?.action === 'REVIEW')
+    return [
+      'Diferencia en revisión',
+      'Resuelve la diferencia comercial en la ficha antes de cerrar.',
+    ];
   if (p.can_close || p.can_close_with_adjustment)
     return [
       'Revisar cierre',
@@ -83,7 +88,7 @@ function FinancialSummary({ project }: { project: ProjectRecord }) {
       </div>
       <div className="toolbar">
         <span>
-          Presupuesto <b>{money(gross)}</b>
+          {project.commercial?.discount ? 'Precio acordado' : 'Presupuesto'} <b>{money(gross)}</b>
         </span>
         <span>
           Facturado <b>{money(invoiced)}</b>
@@ -350,7 +355,9 @@ function Summary({ project }: { project: ProjectRecord }) {
                   <dt>Presupuesto neto</dt>
                   <dd>{money(project.total_net)}</dd>
                   <dt>IVA</dt>
-                  <dd>{money(p.gross - project.total_net)}</dd>
+                  <dd>
+                    {money((project.commercial?.original_total ?? p.gross) - project.total_net)}
+                  </dd>
                 </dl>
               </section>
             </div>

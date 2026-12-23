@@ -79,9 +79,11 @@ export function isVersionConflict(error: unknown) {
 }
 
 export class RecordChangedError extends Error {}
+export class RecoveryError extends Error {}
+export class CreationConfirmed extends RecoveryError {}
 
 export function getApiErrorMessage(error: unknown): string {
-  if (error instanceof RecordChangedError) return error.message;
+  if (error instanceof RecoveryError || error instanceof RecordChangedError) return error.message;
   if (!isAxiosError(error)) return 'No se pudo procesar la respuesta del servidor.';
   if (!error.response) {
     if (
@@ -94,6 +96,23 @@ export function getApiErrorMessage(error: unknown): string {
   }
   if (error.response.status === 426) return 'Actualiza Contractor ERP para continuar.';
   const url = error.config?.url ?? '';
+  if (
+    [
+      'BELOW_INVOICED',
+      'COMMERCIAL_TERMS_ACTIVE',
+      'COMMERCIAL_PENDING',
+      'CLOSURE_BUDGET_CHANGE',
+      'IDEMPOTENCY_CONFLICT',
+      'RECORD_DELETED',
+    ].includes(error.response.data?.code)
+  )
+    return error.response.data.message;
+  if (
+    url.endsWith('/commercial-decisions') &&
+    error.response.status === 409 &&
+    !isVersionConflict(error)
+  )
+    return 'No se pudo actualizar el acuerdo. Revisa el estado, el precio y las facturas del folio.';
   const message = [error.response.data?.message].flat().join(' ');
   if (error.response.status === 409) {
     if (url.startsWith('/files/orders/'))

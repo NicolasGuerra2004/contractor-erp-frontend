@@ -31,7 +31,9 @@ export type ProjectReport = {
   >;
 } & {
   costs: Record<ProjectFields['costs'][number], number>;
-  profitability: Record<ProjectFields['profitability'][number], number>;
+  profitability: Record<ProjectFields['profitability'][number], number> & {
+    effective_net?: number;
+  };
   billing: Record<ProjectFields['billing'][number], number> & {
     accepted_adjustment: Project['active_closure_adjustment'];
     administrative_balance: number;
@@ -44,6 +46,8 @@ export async function getProjectReport(id: string, signal: AbortSignal) {
   for (const group of Object.keys(projectFields) as (keyof ProjectFields)[]) {
     checkNumbers(data[group], projectFields[group]);
   }
+  if (data.profitability.effective_net !== undefined)
+    checkNumbers(data.profitability, ['effective_net']);
   return data;
 }
 

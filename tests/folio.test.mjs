@@ -99,6 +99,37 @@ test(
           assert.ok(
             copy.items.some((c) => c.str?.includes(Number(i.total_amount).toLocaleString('es-CL'))),
           );
+          const both = extractInvoice([
+            page,
+            copy.items
+              .filter((i) => i.str?.trim())
+              .map((i) => ({ text: i.str.trim(), x: i.transform[4], y: i.transform[5] })),
+          ]);
+          assert.ok(
+            both.sii_number === i.sii_number &&
+              both.total_amount === i.total_amount &&
+              both.sheet === i.sheet,
+          );
+          // Additional acceptance case F. The historical SII fixture below is still required.
+          if (i.sii_number === '181') {
+            assert.ok(
+              both.sheet === '4454' &&
+                both.purchase_order_number === '210402' &&
+                both.installment_number === 1,
+            );
+            assert.ok(
+              both.net_amount === '671200' &&
+                both.iva_amount === '127528' &&
+                both.total_amount === '798728',
+            );
+            assert.ok(
+              both.issue_date &&
+                both.customer &&
+                both.rut &&
+                both.payment_method.toLowerCase() === 'crédito',
+            );
+            continue;
+          }
           // Match the supplied values without storing the original financial data here.
           const hes = i.reference_text.match(/HES\s*N[º°]?\s*(\d+)/i)?.[1];
           const values = [
